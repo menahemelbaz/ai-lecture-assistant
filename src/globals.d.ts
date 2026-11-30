@@ -6,8 +6,14 @@ interface Window {
   };
 
   Buttons: {
-    addFontsLink(): void;
-    createButton(iconName: string, id: string, label: string): HTMLButtonElement;
+    addIconsLink(): void;
+    createButton(
+      iconClass: string,
+      iconSize: string,
+      className: string,
+      id?: string,
+      title?: string
+    ): HTMLButtonElement;
     createButtons(): void;
     createMainButton(): HTMLButtonElement;
     toggleSecondaryButtons(): void;
