@@ -1219,10 +1219,16 @@ window.Controller = {
     feedback.appendChild(explanation);
 
     if (!isCorrect && correctOption) {
-      const correctExplanation = el("div", "la-feedback-text la-feedback-correct");
+      // The English label sits on its own line so it doesn't set the
+      // direction of a Hebrew explanation.
+      const correctBlock = el("div", "la-feedback-correct");
+      correctBlock.appendChild(el("div", "la-feedback-label", "Correct answer"));
+
+      const correctExplanation = el("div", "la-feedback-text");
       correctExplanation.dir = "auto";
       Controller.renderMathInto(correctExplanation, correctOption.explanation);
-      feedback.appendChild(correctExplanation);
+      correctBlock.appendChild(correctExplanation);
+      feedback.appendChild(correctBlock);
     }
 
     body.appendChild(feedback);
