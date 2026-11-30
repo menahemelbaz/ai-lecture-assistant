@@ -63,6 +63,8 @@ interface ExtensionMessage {
   question?: string;
   answer?: string;
   topic?: string;
+  // Questions already shown in the current practice set, to avoid repeats.
+  previousQuestions?: string[];
   text?: string;
   errorKind?: string;
   lectureContext?: LectureContext;

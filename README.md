@@ -42,13 +42,13 @@ The extension provides quick access to lecture summaries, lecture-based AI chat,
 
 The extension generates a formatted lecture summary that can be printed or saved as a PDF.
 
-<img src="assets/summary-process.png" alt="Summary Generation" width="700">
+<img src="assets/summary-process.png" alt="Summary Generation" width="380">
 
 ### Lecture-Based AI Chat
 
 The chat interface allows students to ask questions based on the accumulated transcript of the active lecture.
 
-<img src="assets/chat-panel.png" alt="Lecture-Based AI Chat" width="700">
+<img src="assets/chat-panel.png" alt="Lecture-Based AI Chat" width="380">
 
 ### Practice Questions
 

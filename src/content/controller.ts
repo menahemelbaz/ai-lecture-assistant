@@ -1,58 +1,96 @@
-// Preserves the selected quiz topic between consecutive questions.
-let activeQuizTopic: string | null = null;
+// Side panels (chat, practice quiz, lecture summary) injected next to the
+// floating main button. Only one panel is open at a time.
 
-const CHAT_PANEL_MARGIN = 12;
-const CHAT_PANEL_BUTTON_GAP = 16;
-const CHAT_PANEL_DRAG_THRESHOLD = 4;
+const PANEL_MARGIN = 12;
+const PANEL_BUTTON_GAP = 16;
+const PANEL_DRAG_THRESHOLD = 4;
+const PANEL_IDS = [
+  "lecture-chat-panel",
+  "lecture-quiz-panel",
+  "lecture-summary-panel",
+];
 
-function placeChatPanel(
-  panel: HTMLDivElement,
-  left: number,
-  top: number
-): void {
+// Number of questions in one practice set.
+const QUIZ_SET_SIZE = 5;
+
+// Starter questions shown on the empty chat screen.
+const CHAT_SUGGESTIONS: { icon: string; text: string }[] = [
+  { icon: "list", text: "Summarize what's been said so far" },
+  { icon: "bulb", text: "Explain the last concept" },
+  { icon: "star", text: "Give me an example" },
+];
+
+// State of the practice set currently shown in the quiz panel.
+interface QuizSessionState {
+  topic: string;
+  index: number;
+  correct: number;
+  streak: number;
+  results: { question: string; correct: boolean }[];
+  previousQuestions: string[];
+  prefetched: Promise<QuizQuestionResponse> | null;
+}
+
+let quizSession: QuizSessionState | null = null;
+
+// Incremented on every quiz screen change so late responses are ignored.
+let quizRequestToken = 0;
+
+// The last generated summary, kept while its panel exists.
+let cachedSummaryHtml: string | null = null;
+let summaryRequestPending = false;
+
+// Whether the lecture video is currently playing (drives the status pills).
+let lecturePlaying = false;
+
+function getLogoUrl(): string {
+  return chrome.runtime.getURL("images/logo.png");
+}
+
+function getPanel(id: string): HTMLDivElement | null {
+  return document.getElementById(id) as HTMLDivElement | null;
+}
+
+function isPanelOpen(panel: HTMLDivElement | null): boolean {
+  return !!panel && panel.style.display === "flex";
+}
+
+function placePanel(panel: HTMLDivElement, left: number, top: number): void {
   const maxLeft = Math.max(
-    CHAT_PANEL_MARGIN,
-    window.innerWidth - panel.offsetWidth - CHAT_PANEL_MARGIN
+    PANEL_MARGIN,
+    window.innerWidth - panel.offsetWidth - PANEL_MARGIN
   );
   const maxTop = Math.max(
-    CHAT_PANEL_MARGIN,
-    window.innerHeight - panel.offsetHeight - CHAT_PANEL_MARGIN
+    PANEL_MARGIN,
+    window.innerHeight - panel.offsetHeight - PANEL_MARGIN
   );
 
-  panel.style.left = `${Math.min(
-    Math.max(left, CHAT_PANEL_MARGIN),
-    maxLeft
-  )}px`;
-  panel.style.top = `${Math.min(
-    Math.max(top, CHAT_PANEL_MARGIN),
-    maxTop
-  )}px`;
+  panel.style.left = `${Math.min(Math.max(left, PANEL_MARGIN), maxLeft)}px`;
+  panel.style.top = `${Math.min(Math.max(top, PANEL_MARGIN), maxTop)}px`;
   panel.style.right = "auto";
   panel.style.bottom = "auto";
 }
 
-function positionChatBesideMainButton(panel: HTMLDivElement): void {
+function positionPanelBesideMainButton(panel: HTMLDivElement): void {
   const wrapper = document.getElementById("wrapper-main-button");
 
   if (!wrapper) {
-    placeChatPanel(
+    placePanel(
       panel,
-      window.innerWidth - panel.offsetWidth - CHAT_PANEL_MARGIN,
-      window.innerHeight - panel.offsetHeight - CHAT_PANEL_MARGIN
+      window.innerWidth - panel.offsetWidth - PANEL_MARGIN,
+      window.innerHeight - panel.offsetHeight - PANEL_MARGIN
     );
     return;
   }
 
   const buttonRect = wrapper.getBoundingClientRect();
-  const leftPosition =
-    buttonRect.left - panel.offsetWidth - CHAT_PANEL_BUTTON_GAP;
-  const rightPosition = buttonRect.right + CHAT_PANEL_BUTTON_GAP;
+  const leftPosition = buttonRect.left - panel.offsetWidth - PANEL_BUTTON_GAP;
+  const rightPosition = buttonRect.right + PANEL_BUTTON_GAP;
   const buttonIsOnLeft =
     buttonRect.left + buttonRect.width / 2 < window.innerWidth / 2;
-  const canOpenOnLeft = leftPosition >= CHAT_PANEL_MARGIN;
+  const canOpenOnLeft = leftPosition >= PANEL_MARGIN;
   const canOpenOnRight =
-    rightPosition + panel.offsetWidth <=
-    window.innerWidth - CHAT_PANEL_MARGIN;
+    rightPosition + panel.offsetWidth <= window.innerWidth - PANEL_MARGIN;
 
   let left: number;
 
@@ -62,11 +100,11 @@ function positionChatBesideMainButton(panel: HTMLDivElement): void {
     left = canOpenOnLeft || !canOpenOnRight ? leftPosition : rightPosition;
   }
 
-  placeChatPanel(panel, left, buttonRect.bottom - panel.offsetHeight);
+  placePanel(panel, left, buttonRect.bottom - panel.offsetHeight);
 }
 
-function setupChatPanelDrag(panel: HTMLDivElement): void {
-  const header = panel.querySelector<HTMLDivElement>("#lecture-chat-header");
+function setupPanelDrag(panel: HTMLDivElement): void {
+  const header = panel.querySelector<HTMLDivElement>(".la-panel-header");
 
   if (!header) {
     return;
@@ -82,7 +120,7 @@ function setupChatPanelDrag(panel: HTMLDivElement): void {
   header.addEventListener("pointerdown", (event: PointerEvent) => {
     const target = event.target as Element | null;
 
-    if (event.button !== 0 || target?.closest("#lecture-chat-close")) {
+    if (event.button !== 0 || target?.closest("button")) {
       return;
     }
 
@@ -106,7 +144,7 @@ function setupChatPanelDrag(panel: HTMLDivElement): void {
     if (
       !dragged &&
       Math.hypot(event.clientX - startX, event.clientY - startY) <
-      CHAT_PANEL_DRAG_THRESHOLD
+        PANEL_DRAG_THRESHOLD
     ) {
       return;
     }
@@ -116,11 +154,7 @@ function setupChatPanelDrag(panel: HTMLDivElement): void {
     panel.classList.add("is-dragging");
     event.preventDefault();
 
-    placeChatPanel(
-      panel,
-      event.clientX - offsetX,
-      event.clientY - offsetY
-    );
+    placePanel(panel, event.clientX - offsetX, event.clientY - offsetY);
   });
 
   const finishDrag = (event: PointerEvent): void => {
@@ -141,59 +175,485 @@ function setupChatPanelDrag(panel: HTMLDivElement): void {
   header.addEventListener("pointercancel", finishDrag);
 }
 
+// Builds the shared panel shell: gradient header, scrollable body, footer.
+function createSidePanel(
+  id: string,
+  title: string
+): { panel: HTMLDivElement; body: HTMLDivElement; footer: HTMLDivElement } {
+  const panel = document.createElement("div");
+  panel.id = id;
+  panel.className = "la-panel";
+  panel.setAttribute("role", "dialog");
+
+  // Shown in the browser's top layer so page elements can never cover it.
+  // "manual" keeps it open until the user closes it.
+  panel.setAttribute("popover", "manual");
+  panel.setAttribute("aria-label", title);
+
+  panel.innerHTML = `
+    <div class="la-panel-header">
+      <div class="la-panel-title"></div>
+      <div class="la-status" aria-live="polite">
+        <span class="la-status-dot"></span>
+        <span class="la-status-text"></span>
+      </div>
+      <button type="button" class="la-icon-button la-panel-close" aria-label="Close" title="Close">
+        ${Icons.svg("close", 18)}
+      </button>
+    </div>
+    <div class="la-panel-body"></div>
+    <div class="la-panel-footer"></div>
+  `;
+
+  const titleElement = panel.querySelector<HTMLDivElement>(".la-panel-title");
+  if (titleElement) {
+    titleElement.textContent = title;
+  }
+
+  panel
+    .querySelector<HTMLButtonElement>(".la-panel-close")
+    ?.addEventListener("click", () => {
+      hidePanel(panel);
+    });
+
+  document.body.appendChild(panel);
+  setupPanelDrag(panel);
+  updateStatusElements();
+
+  return {
+    panel,
+    body: panel.querySelector(".la-panel-body") as HTMLDivElement,
+    footer: panel.querySelector(".la-panel-footer") as HTMLDivElement,
+  };
+}
+
+// Opens a panel next to the main button (or where the user dragged it) and
+// closes the other panels.
+function showPanel(panel: HTMLDivElement): void {
+  for (const id of PANEL_IDS) {
+    const other = getPanel(id);
+
+    if (other && other !== panel) {
+      hidePanel(other);
+    }
+  }
+
+  panel.style.display = "flex";
+
+  // The top layer sits above every page element, whatever its z-index.
+  if (typeof panel.showPopover === "function" && !panel.matches(":popover-open")) {
+    panel.showPopover();
+  }
+
+  if (panel.dataset.userPositioned === "true") {
+    const rect = panel.getBoundingClientRect();
+    placePanel(panel, rect.left, rect.top);
+  } else {
+    positionPanelBesideMainButton(panel);
+  }
+}
+
+function hidePanel(panel: HTMLDivElement): void {
+  if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) {
+    panel.hidePopover();
+  }
+
+  panel.style.display = "none";
+}
+
+// Toggles a panel and reports whether it is now open.
+function togglePanel(panel: HTMLDivElement): boolean {
+  if (isPanelOpen(panel)) {
+    hidePanel(panel);
+    return false;
+  }
+
+  showPanel(panel);
+  return true;
+}
+
+function updateStatusElements(): void {
+  const label = lecturePlaying ? "Transcribing" : "Paused";
+
+  document.querySelectorAll<HTMLElement>(".la-panel .la-status").forEach(
+    (status) => {
+      status.classList.toggle("is-paused", !lecturePlaying);
+
+      const text = status.querySelector(".la-status-text");
+      if (text) {
+        text.textContent = label;
+      }
+    }
+  );
+
+  document
+    .getElementById("wrapper-main-button")
+    ?.classList.toggle("is-recording", lecturePlaying);
+}
+
+// Small helper for building elements with a class and optional text.
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string
+): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  element.className = className;
+
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+
+  return element;
+}
+
+function iconElement(name: string, size: number, className = ""): HTMLSpanElement {
+  const span = el("span", `la-icon-wrap ${className}`.trim());
+  span.innerHTML = Icons.svg(name, size);
+  return span;
+}
+
+function makeButton(
+  className: string,
+  label: string,
+  icon?: { name: string; position: "start" | "end" }
+): HTMLButtonElement {
+  const button = el("button", className);
+  button.type = "button";
+
+  const text = el("span", "", label);
+
+  if (icon && icon.position === "start") {
+    button.appendChild(iconElement(icon.name, 17));
+  }
+
+  button.appendChild(text);
+
+  if (icon && icon.position === "end") {
+    button.appendChild(iconElement(icon.name, 17));
+  }
+
+  return button;
+}
+
+// Renders a centered loading, error or info message into a panel body.
+function renderStatus(
+  target: HTMLElement,
+  kind: "loading" | "error" | "info",
+  message: string,
+  retry?: { label: string; onClick: () => void }
+): void {
+  target.textContent = "";
+
+  const box = el("div", `la-state la-state-${kind}`);
+
+  if (kind === "loading") {
+    box.appendChild(el("span", "la-spinner"));
+  } else {
+    box.appendChild(iconElement(kind === "error" ? "alert" : "bulb", 22, "la-state-icon"));
+  }
+
+  const text = el("p", "la-state-text", message);
+  text.dir = "auto";
+  box.appendChild(text);
+
+  if (retry) {
+    const button = makeButton("la-button la-button-secondary la-button-small", retry.label, {
+      name: "retry",
+      position: "start",
+    });
+    button.addEventListener("click", retry.onClick);
+    box.appendChild(button);
+  }
+
+  target.appendChild(box);
+}
+
+// ---------- Chat ----------
+
+function renderChatWelcome(container: HTMLElement): void {
+  container.querySelector(".la-chat-welcome")?.remove();
+
+  const welcome = el("div", "la-chat-welcome");
+
+  const hero = el("div", "la-welcome-hero");
+  const tile = el("div", "la-welcome-logo");
+  const logo = document.createElement("img");
+  logo.src = getLogoUrl();
+  logo.alt = "";
+  logo.draggable = false;
+  tile.appendChild(logo);
+
+  const heading = el("h2", "la-welcome-title", "Hi! Let's ");
+  heading.appendChild(el("span", "la-marker", "learn together"));
+
+  const description = el(
+    "p",
+    "la-welcome-text",
+    "I'm following the lecture in real time. Ask me for a summary, an explanation or an example of anything that was said."
+  );
+
+  hero.appendChild(tile);
+  hero.appendChild(heading);
+  hero.appendChild(description);
+
+  const suggestions = el("div", "la-suggestions");
+  suggestions.appendChild(el("div", "la-section-label", "Try asking"));
+
+  for (const suggestion of CHAT_SUGGESTIONS) {
+    const button = el("button", "la-suggestion");
+    button.type = "button";
+    button.appendChild(iconElement(suggestion.icon, 16, "la-suggestion-icon"));
+    button.appendChild(el("span", "la-suggestion-text", suggestion.text));
+    button.appendChild(iconElement("chevron", 16, "la-suggestion-chevron"));
+
+    button.addEventListener("click", () => {
+      const input = document.getElementById(
+        "lecture-chat-input"
+      ) as HTMLInputElement | null;
+
+      if (input) {
+        input.value = suggestion.text;
+        Controller.sendChatMessage();
+      }
+    });
+
+    suggestions.appendChild(button);
+  }
+
+  welcome.appendChild(hero);
+  welcome.appendChild(suggestions);
+  container.appendChild(welcome);
+}
+
+// Fills an assistant card with the final answer (or an error message).
+function fillAssistantMessage(
+  message: HTMLElement,
+  text: string,
+  isError = false
+): void {
+  const content = message.querySelector<HTMLElement>(".la-answer-content");
+
+  if (!content) {
+    return;
+  }
+
+  message.classList.remove("lecture-chat-loading-message");
+  message.classList.toggle("is-error", isError);
+
+  if (isError) {
+    content.textContent = text;
+    return;
+  }
+
+  Controller.renderMathInto(content, text);
+
+  const actions = el("div", "la-answer-actions");
+  const copyButton = makeButton("la-ghost-button", "Copy", {
+    name: "copy",
+    position: "start",
+  });
+
+  copyButton.addEventListener("click", () => {
+    const label = copyButton.querySelector("span:last-child");
+
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        if (label) {
+          label.textContent = "Copied";
+          window.setTimeout(() => {
+            label.textContent = "Copy";
+          }, 1500);
+        }
+      })
+      .catch(() => {
+        // Clipboard access can be blocked on some pages; ignore silently.
+      });
+  });
+
+  actions.appendChild(copyButton);
+  message.querySelector(".la-answer-actions")?.remove();
+  message.appendChild(actions);
+}
+
+// ---------- Practice quiz ----------
+
+function getQuizBody(): HTMLDivElement | null {
+  return document.getElementById("lecture-quiz-body") as HTMLDivElement | null;
+}
+
+function getQuizFooter(): HTMLDivElement | null {
+  return document.getElementById("lecture-quiz-footer") as HTMLDivElement | null;
+}
+
+function setQuizFooter(...buttons: HTMLButtonElement[]): void {
+  const footer = getQuizFooter();
+
+  if (footer) {
+    footer.replaceChildren(...buttons);
+  }
+}
+
+function requestQuizQuestion(
+  topic: string,
+  previousQuestions: string[]
+): Promise<QuizQuestionResponse> {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(
+      { type: "QUIZ_QUESTION", topic, previousQuestions },
+      (response: QuizQuestionResponse) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: "Connection error. Please try again." });
+          return;
+        }
+
+        resolve(response || { ok: false, error: "No response was received." });
+      }
+    );
+  });
+}
+
+function buildScoreRing(correct: number, total: number): HTMLDivElement {
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = total > 0 ? correct / total : 0;
+
+  const ring = el("div", "la-score-ring");
+  ring.setAttribute("role", "img");
+  ring.setAttribute("aria-label", `Score ${correct} out of ${total}`);
+  ring.innerHTML = `
+    <svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#EFE5D9" stroke-width="12"></circle>
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#D9761F" stroke-width="12"
+        stroke-linecap="round" transform="rotate(-90 62 62)"
+        stroke-dasharray="${(circumference * ratio).toFixed(1)} ${circumference.toFixed(1)}"></circle>
+    </svg>
+    <div class="la-score-value"><span class="la-score-number"></span><span class="la-score-total"></span></div>
+  `;
+
+  const number = ring.querySelector(".la-score-number");
+  const totalElement = ring.querySelector(".la-score-total");
+
+  if (number && totalElement) {
+    number.textContent = String(correct);
+    totalElement.textContent = `/${total}`;
+  }
+
+  return ring;
+}
+
+// ---------- Summary ----------
+
+function getSummaryBody(): HTMLDivElement | null {
+  return document.getElementById("lecture-summary-body") as HTMLDivElement | null;
+}
+
+function setSummaryExportEnabled(enabled: boolean): void {
+  const exportButton = document.getElementById(
+    "lecture-summary-export"
+  ) as HTMLButtonElement | null;
+
+  if (exportButton) {
+    exportButton.disabled = !enabled;
+  }
+}
+
+// Moves punctuation that directly follows display math ("$$...$$.") inside
+// the math, so it is not left alone on its own line after the block.
+function attachPunctuationToDisplayMath(text: string): string {
+  return text
+    .replace(/\$\$([^$]+?)\$\$[ \t]*([.,;:])/g, (_m, expr: string, punct: string) => `$$${expr.trimEnd()}${punct}$$`)
+    .replace(/\\\[((?:(?!\\\])[\s\S])+?)\\\][ \t]*([.,;:])/g, (_m, expr: string, punct: string) => `\\[${expr.trimEnd()}${punct}\\]`);
+}
+
 // KaTeX is loaded as a content-script global before this file runs.
 declare const katex: {
   renderToString(input: string, options?: Record<string, unknown>): string;
 };
 
 window.Controller = {
+  // ---------- Panels & status ----------
+
+  setPlaybackState(playing: boolean): void {
+    lecturePlaying = playing;
+    updateStatusElements();
+  },
+
+  syncPlaybackState(): void {
+    const video = document.querySelector<HTMLVideoElement>("video");
+    lecturePlaying = !!video && !video.paused && !video.ended;
+    updateStatusElements();
+  },
+
+  repositionPanelsNearMainButton(): void {
+    for (const id of PANEL_IDS) {
+      const panel = getPanel(id);
+
+      if (isPanelOpen(panel) && panel && panel.dataset.userPositioned !== "true") {
+        positionPanelBesideMainButton(panel);
+      }
+    }
+  },
+
+  keepPanelsInsideViewport(): void {
+    for (const id of PANEL_IDS) {
+      const panel = getPanel(id);
+
+      if (!panel || !isPanelOpen(panel)) {
+        continue;
+      }
+
+      if (panel.dataset.userPositioned !== "true") {
+        positionPanelBesideMainButton(panel);
+      } else {
+        const rect = panel.getBoundingClientRect();
+        placePanel(panel, rect.left, rect.top);
+      }
+    }
+  },
+
+  // ---------- Chat ----------
+
   createChat(): HTMLDivElement {
-    const existingPanel = document.getElementById("lecture-chat-panel");
+    const existingPanel = getPanel("lecture-chat-panel");
 
     if (existingPanel) {
-      return existingPanel as HTMLDivElement;
+      return existingPanel;
     }
 
-    const panel = document.createElement("div");
-    panel.id = "lecture-chat-panel";
+    const { panel, body, footer } = createSidePanel(
+      "lecture-chat-panel",
+      "Lecture Chat"
+    );
 
-    panel.innerHTML = `
-      <div id="lecture-chat-header">
-       <span id="lecture-chat-title">Ask About the Lecture</span>
+    const messages = el("div", "la-chat-messages");
+    messages.id = "lecture-chat-messages";
+    body.appendChild(messages);
+    renderChatWelcome(messages);
 
-       <button
-        id="lecture-chat-close"
-        title="Close chat"
-        aria-label="Close chat"
-      >
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-    </div>
-
-      <div id="lecture-chat-messages"></div>
-
-      <div id="lecture-chat-input-row">
+    footer.innerHTML = `
+      <div class="la-chat-input-row">
         <input
           id="lecture-chat-input"
           type="text"
           dir="auto"
-          placeholder="Type your question"
+          autocomplete="off"
+          placeholder="Ask anything about the lecture…"
+          aria-label="Ask a question about the lecture"
         />
         <button
           id="lecture-chat-send"
+          type="button"
+          class="la-send-button"
           title="Send question"
           aria-label="Send question"
         >
-          <i class="fa-solid fa-arrow-up"></i>
+          ${Icons.svg("send", 18)}
         </button>
       </div>
+      <div class="la-disclaimer">AI can make mistakes. Double-check important info.</div>
     `;
-
-    document.body.appendChild(panel);
-
-    const closeButton = document.getElementById(
-      "lecture-chat-close"
-    ) as HTMLButtonElement;
 
     const sendButton = document.getElementById(
       "lecture-chat-send"
@@ -203,21 +663,15 @@ window.Controller = {
       "lecture-chat-input"
     ) as HTMLInputElement;
 
-    closeButton.addEventListener("click", () => {
-      panel.style.display = "none";
-    });
-
     sendButton.addEventListener("click", () => {
       Controller.sendChatMessage();
     });
 
     input.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key === "Enter") {
+      if (event.key === "Enter" && !event.isComposing) {
         Controller.sendChatMessage();
       }
     });
-
-    setupChatPanelDrag(panel);
 
     // Restore saved messages after the chat panel is created.
     Controller.restoreChatHistory();
@@ -227,9 +681,7 @@ window.Controller = {
 
   // Restores saved exchanges once per panel to prevent duplicate messages.
   restoreChatHistory(): void {
-    const messagesContainer = document.getElementById(
-      "lecture-chat-messages"
-    );
+    const messagesContainer = document.getElementById("lecture-chat-messages");
 
     if (!messagesContainer) {
       return;
@@ -261,11 +713,9 @@ window.Controller = {
     );
   },
 
-  // Clears chat elements that remain mounted during single-page navigation.
+  // Clears session UI that remains mounted during single-page navigation.
   clearChatMessages(): void {
-    const messagesContainer = document.getElementById(
-      "lecture-chat-messages"
-    );
+    const messagesContainer = document.getElementById("lecture-chat-messages");
     const input = document.getElementById(
       "lecture-chat-input"
     ) as HTMLInputElement | null;
@@ -274,169 +724,257 @@ window.Controller = {
       messagesContainer.replaceChildren();
       messagesContainer.dataset.restored = "true";
       messagesContainer.scrollTop = 0;
+      renderChatWelcome(messagesContainer);
     }
 
     if (input) {
       input.value = "";
     }
+
+    // A new session also invalidates the practice set and the summary.
+    quizSession = null;
+    quizRequestToken += 1;
+    cachedSummaryHtml = null;
   },
 
   toggleChatPanel(): void {
     const panel = Controller.createChat();
 
-    if (panel.style.display === "none" || panel.style.display === "") {
-      panel.style.display = "flex";
+    if (togglePanel(panel)) {
+      document.getElementById("lecture-chat-input")?.focus();
+    }
+  },
 
-      if (panel.dataset.userPositioned === "true") {
-        Controller.keepChatPanelInsideViewport();
-      } else {
-        Controller.positionChatPanel(panel);
+  addChatMessage(
+    text: string,
+    sender: "user" | "assistant"
+  ): HTMLDivElement | null {
+    const messagesContainer = document.getElementById("lecture-chat-messages");
+
+    if (!messagesContainer) {
+      return null;
+    }
+
+    messagesContainer.querySelector(".la-chat-welcome")?.remove();
+
+    const message = el("div", `lecture-chat-message ${sender}`);
+    message.dir = "auto";
+
+    if (sender === "user") {
+      message.textContent = text;
+    } else {
+      const header = el("div", "la-answer-header");
+      header.appendChild(iconElement("chat", 14, "la-answer-badge"));
+      header.appendChild(el("span", "la-answer-label", "Based on the lecture"));
+
+      const content = el("div", "la-answer-content");
+      content.dir = "auto";
+
+      message.appendChild(header);
+      message.appendChild(content);
+
+      if (text) {
+        fillAssistantMessage(message, text);
       }
+    }
 
+    messagesContainer.appendChild(message);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+    return message;
+  },
+
+  sendChatMessage(): void {
+    const input = document.getElementById(
+      "lecture-chat-input"
+    ) as HTMLInputElement | null;
+
+    if (!input) {
       return;
     }
 
-    panel.style.display = "none";
-  },
+    const question = input.value.trim();
 
-  positionChatPanel(panel: HTMLDivElement): void {
-    positionChatBesideMainButton(panel);
-  },
-
-  repositionChatPanelNearMainButton(): void {
-    const panel = document.getElementById(
-      "lecture-chat-panel"
-    ) as HTMLDivElement | null;
-
-    if (
-      !panel ||
-      panel.style.display !== "flex" ||
-      panel.dataset.userPositioned === "true"
-    ) {
+    if (!question) {
       return;
     }
 
-    positionChatBesideMainButton(panel);
-  },
+    Controller.addChatMessage(question, "user");
+    input.value = "";
 
-  keepChatPanelInsideViewport(): void {
-    const panel = document.getElementById(
-      "lecture-chat-panel"
-    ) as HTMLDivElement | null;
+    const loadingMessage = Controller.addChatMessage("", "assistant");
 
-    if (!panel || panel.style.display !== "flex") {
-      return;
+    if (loadingMessage) {
+      loadingMessage.classList.add("lecture-chat-loading-message");
+
+      const content = loadingMessage.querySelector(".la-answer-content");
+      if (content) {
+        content.innerHTML = `
+          <span class="lecture-chat-loading-dots" aria-label="Thinking...">
+            <span></span><span></span><span></span>
+          </span>
+        `;
+      }
     }
 
-    if (panel.dataset.userPositioned !== "true") {
-      positionChatBesideMainButton(panel);
-      return;
-    }
+    chrome.runtime.sendMessage(
+      {
+        type: "ASK_LECTURE",
+        question,
+      },
+      (response: AskLectureResponse) => {
+        if (chrome.runtime.lastError) {
+          if (loadingMessage) {
+            fillAssistantMessage(
+              loadingMessage,
+              "Connection error. Please try again.",
+              true
+            );
+          }
 
-    const rect = panel.getBoundingClientRect();
-    placeChatPanel(panel, rect.left, rect.top);
+          return;
+        }
+
+        if (!response?.ok) {
+          if (loadingMessage) {
+            fillAssistantMessage(
+              loadingMessage,
+              response?.error || "Error receiving a response from the server.",
+              true
+            );
+          }
+
+          return;
+        }
+
+        const answer =
+          response.answer || "No response was received from the server.";
+
+        if (loadingMessage) {
+          fillAssistantMessage(loadingMessage, answer, !response.answer);
+        }
+
+        const messagesContainer = document.getElementById(
+          "lecture-chat-messages"
+        );
+        if (messagesContainer) {
+          messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        if (response.answer) {
+          chrome.runtime.sendMessage(
+            {
+              type: "SAVE_CHAT_MESSAGE",
+              question,
+              answer: response.answer,
+            },
+            () => {
+              void chrome.runtime.lastError;
+            }
+          );
+        }
+      }
+    );
   },
+
+  // ---------- Practice quiz ----------
 
   createQuizPanel(): HTMLDivElement {
-    const existingOverlay = document.getElementById("lecture-quiz-overlay");
+    const existingPanel = getPanel("lecture-quiz-panel");
 
-    if (existingOverlay) {
-      return existingOverlay as HTMLDivElement;
+    if (existingPanel) {
+      return existingPanel;
     }
 
-    const overlay = document.createElement("div");
-    overlay.id = "lecture-quiz-overlay";
+    // A fresh panel means a fresh session: drop any unfinished practice set.
+    quizSession = null;
+    quizRequestToken += 1;
 
-    overlay.innerHTML = `
-      <div id="lecture-quiz-modal">
-        <div id="lecture-quiz-header">
-          <span id="lecture-quiz-title">Practice Lecture Topics</span>
-          <button id="lecture-quiz-close" title="Close quiz">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
-        </div>
+    const { panel, body, footer } = createSidePanel(
+      "lecture-quiz-panel",
+      "Practice Quiz"
+    );
 
-        <div id="lecture-quiz-body"></div>
-      </div>
-    `;
+    const quizBody = el("div", "la-quiz-body");
+    quizBody.id = "lecture-quiz-body";
+    body.appendChild(quizBody);
 
-    document.body.appendChild(overlay);
+    footer.id = "lecture-quiz-footer";
+    footer.classList.add("la-footer-actions");
 
-    const modal = document.getElementById(
-      "lecture-quiz-modal"
-    ) as HTMLDivElement;
-
-    const closeButton = document.getElementById(
-      "lecture-quiz-close"
-    ) as HTMLButtonElement;
-
-    closeButton.addEventListener("click", () => {
-      overlay.style.display = "none";
-    });
-
-    overlay.addEventListener("click", () => {
-      overlay.style.display = "none";
-    });
-
-    modal.addEventListener("click", (event: MouseEvent) => {
-      event.stopPropagation();
-    });
-
-    return overlay;
+    return panel;
   },
 
   toggleQuizPanel(): void {
-    const overlay = Controller.createQuizPanel();
+    const panel = Controller.createQuizPanel();
 
-    if (overlay.style.display === "none" || overlay.style.display === "") {
-      overlay.style.display = "flex";
-
-      activeQuizTopic = null;
-      Controller.loadQuizTopics();
-
-      return;
+    if (togglePanel(panel)) {
+      // Keep an unfinished set when the panel is reopened.
+      if (!quizSession) {
+        Controller.loadQuizTopics();
+      }
     }
+  },
 
-    overlay.style.display = "none";
+  openQuizPanel(): void {
+    const panel = Controller.createQuizPanel();
+    showPanel(panel);
+
+    if (!quizSession) {
+      Controller.loadQuizTopics();
+    }
   },
 
   setQuizStatus(text: string): void {
-    const body = document.getElementById("lecture-quiz-body");
+    const body = getQuizBody();
+
+    if (body) {
+      renderStatus(body, "info", text);
+    }
+  },
+
+  loadQuizTopics(): void {
+    const body = getQuizBody();
 
     if (!body) {
       return;
     }
 
-    body.textContent = "";
+    quizSession = null;
+    const token = ++quizRequestToken;
 
-    const status = document.createElement("div");
-    status.className = "lecture-quiz-status";
-    status.textContent = text;
-
-    body.appendChild(status);
-  },
-
-  loadQuizTopics(): void {
-    Controller.setQuizStatus("Loading topics...");
+    setQuizFooter();
+    renderStatus(body, "loading", "Finding topics from the lecture…");
 
     chrome.runtime.sendMessage(
       { type: "QUIZ_TOPICS" },
       (response: QuizTopicsResponse) => {
+        if (token !== quizRequestToken) {
+          void chrome.runtime.lastError;
+          return;
+        }
+
+        const retry = {
+          label: "Try again",
+          onClick: () => Controller.loadQuizTopics(),
+        };
+
         if (chrome.runtime.lastError) {
-          Controller.setQuizStatus("Connection error. Please try again.");
+          renderStatus(body, "error", "Connection error. Please try again.", retry);
           return;
         }
 
         if (!response?.ok) {
-          Controller.setQuizStatus(
-            response?.error || "Error loading topics."
-          );
+          renderStatus(body, "error", response?.error || "Error loading topics.", retry);
           return;
         }
 
         if (!response.enoughContent || !response.topics?.length) {
-          Controller.setQuizStatus(
-            "There is not enough lecture content to practice yet. Please try again later."
+          renderStatus(
+            body,
+            "info",
+            "There is not enough lecture content to practice yet. Keep watching and try again soon.",
+            retry
           );
           return;
         }
@@ -447,91 +985,178 @@ window.Controller = {
   },
 
   renderQuizTopics(topics: string[]): void {
-    const body = document.getElementById("lecture-quiz-body");
+    const body = getQuizBody();
 
     if (!body) {
       return;
     }
 
     body.textContent = "";
+    setQuizFooter();
 
-    const heading = document.createElement("h3");
-    heading.className = "lecture-quiz-heading";
-    heading.textContent = "Choose a topic to practice";
-    body.appendChild(heading);
+    const intro = el("div", "la-quiz-intro");
+    intro.appendChild(el("h2", "la-quiz-title", "Choose a topic"));
+    intro.appendChild(
+      el(
+        "p",
+        "la-quiz-subtitle",
+        `You'll get ${QUIZ_SET_SIZE} questions based on what the lecture covered.`
+      )
+    );
+    body.appendChild(intro);
+
+    const list = el("div", "la-topic-list");
 
     for (const topic of topics) {
-      const button = document.createElement("button");
-      button.className = "lecture-quiz-topic";
-      button.dir = "auto";
-      button.textContent = topic;
+      const button = el("button", "la-suggestion la-topic");
+      button.type = "button";
+      button.appendChild(iconElement("quiz", 16, "la-suggestion-icon"));
+
+      const label = el("span", "la-suggestion-text", topic);
+      label.dir = "auto";
+      button.appendChild(label);
+      button.appendChild(iconElement("chevron", 16, "la-suggestion-chevron"));
 
       button.addEventListener("click", () => {
-        activeQuizTopic = topic;
-        Controller.loadQuizQuestion(topic);
+        Controller.startQuizSet(topic);
       });
 
-      body.appendChild(button);
+      list.appendChild(button);
     }
+
+    body.appendChild(list);
   },
 
-  loadQuizQuestion(topic: string): void {
-    Controller.setQuizStatus("Preparing question...");
+  startQuizSet(topic: string): void {
+    quizSession = {
+      topic,
+      index: 0,
+      correct: 0,
+      streak: 0,
+      results: [],
+      previousQuestions: [],
+      prefetched: null,
+    };
 
-    chrome.runtime.sendMessage(
-      { type: "QUIZ_QUESTION", topic },
-      (response: QuizQuestionResponse) => {
-        if (chrome.runtime.lastError) {
-          Controller.setQuizStatus("Connection error. Please try again.");
-          return;
-        }
+    Controller.loadNextQuizQuestion();
+  },
 
-        if (!response?.ok) {
-          Controller.setQuizStatus(
-            response?.error || "Error preparing the question."
-          );
-          return;
-        }
+  async loadNextQuizQuestion(): Promise<void> {
+    const body = getQuizBody();
+    const session = quizSession;
 
-        if (!response.enoughContent || !response.options?.length) {
-          Controller.setQuizStatus(
-            "A question cannot be prepared for this topic right now."
-          );
-          return;
-        }
+    if (!body || !session) {
+      return;
+    }
 
-        Controller.renderQuizQuestion(
-          response.question || "",
-          response.options
-        );
-      }
-    );
+    const token = ++quizRequestToken;
+
+    setQuizFooter();
+    renderStatus(body, "loading", "Preparing your question…");
+
+    const pending =
+      session.prefetched ||
+      requestQuizQuestion(session.topic, [...session.previousQuestions]);
+    session.prefetched = null;
+
+    const response = await pending;
+
+    if (token !== quizRequestToken || session !== quizSession) {
+      return;
+    }
+
+    const retry = {
+      label: "Try again",
+      onClick: () => Controller.loadNextQuizQuestion(),
+    };
+
+    if (!response.ok) {
+      renderStatus(body, "error", response.error || "Error preparing the question.", retry);
+      return;
+    }
+
+    if (!response.enoughContent || !response.options?.length) {
+      renderStatus(
+        body,
+        "info",
+        "A question cannot be prepared for this topic right now.",
+        { label: "Choose another topic", onClick: () => Controller.loadQuizTopics() }
+      );
+      return;
+    }
+
+    Controller.renderQuizQuestion(response.question || "", response.options);
   },
 
   renderQuizQuestion(question: string, options: QuizOption[]): void {
-    const body = document.getElementById("lecture-quiz-body");
+    const body = getQuizBody();
+    const session = quizSession;
 
-    if (!body) {
+    if (!body || !session) {
       return;
     }
 
     body.textContent = "";
+    setQuizFooter();
 
-    const heading = document.createElement("h3");
-    heading.className = "lecture-quiz-heading";
+    session.previousQuestions.push(question);
+
+    // Fetch the next question while the student thinks about this one.
+    if (session.index + 1 < QUIZ_SET_SIZE) {
+      session.prefetched = requestQuizQuestion(session.topic, [
+        ...session.previousQuestions,
+      ]);
+    }
+
+    const progress = el("div", "la-quiz-progress");
+    const progressRow = el("div", "la-quiz-progress-row");
+    progressRow.appendChild(
+      el(
+        "span",
+        "la-quiz-counter",
+        `Question ${session.index + 1} of ${QUIZ_SET_SIZE}`
+      )
+    );
+
+    if (session.streak >= 2) {
+      const streak = el("span", "la-streak");
+      streak.appendChild(iconElement("flame", 13));
+      streak.appendChild(el("span", "", `${session.streak} in a row`));
+      progressRow.appendChild(streak);
+    }
+
+    const bar = el("div", "la-progress-track");
+    const fill = el("div", "la-progress-fill");
+    fill.style.width = `${(session.index / QUIZ_SET_SIZE) * 100}%`;
+    bar.appendChild(fill);
+
+    progress.appendChild(progressRow);
+    progress.appendChild(bar);
+    body.appendChild(progress);
+
+    const card = el("div", "la-question-card");
+    const topicLabel = el("div", "la-question-topic", session.topic);
+    topicLabel.dir = "auto";
+    const heading = el("h3", "la-question-text lecture-quiz-heading");
     heading.dir = "auto";
     Controller.renderMathInto(heading, question);
-    body.appendChild(heading);
+    card.appendChild(topicLabel);
+    card.appendChild(heading);
+    body.appendChild(card);
 
+    const list = el("div", "la-options");
     const optionButtons: HTMLButtonElement[] = [];
 
-    options.forEach((option) => {
-      const button = document.createElement("button");
-      button.className = "lecture-quiz-option";
-      button.dir = "auto";
+    options.forEach((option, index) => {
+      const button = el("button", "lecture-quiz-option");
+      button.type = "button";
 
-      const label = document.createElement("div");
+      const letter = el("span", "la-option-letter", "ABCD"[index] || "");
+      const label = el("span", "la-option-text");
+      label.dir = "auto";
       Controller.renderMathInto(label, option.text);
+
+      button.appendChild(letter);
       button.appendChild(label);
 
       button.addEventListener("click", () => {
@@ -539,8 +1164,11 @@ window.Controller = {
       });
 
       optionButtons.push(button);
-      body.appendChild(button);
+      list.appendChild(button);
     });
+
+    body.appendChild(list);
+    body.scrollTop = 0;
   },
 
   revealQuizAnswer(
@@ -548,11 +1176,15 @@ window.Controller = {
     options: QuizOption[],
     chosen: QuizOption
   ): void {
-    const body = document.getElementById("lecture-quiz-body");
+    const body = getQuizBody();
+    const session = quizSession;
 
-    if (!body) {
+    if (!body || !session) {
       return;
     }
+
+    const correctOption = options.find((option) => option.isCorrect);
+    const isCorrect = chosen.isCorrect;
 
     optionButtons.forEach((button, index) => {
       const option = options[index];
@@ -562,46 +1194,326 @@ window.Controller = {
 
       if (option.isCorrect) {
         button.classList.add("correct");
+        button.appendChild(iconElement("check", 18, "la-option-mark"));
       } else if (option === chosen) {
         button.classList.add("incorrect");
+        button.appendChild(iconElement("close", 18, "la-option-mark"));
       }
-
-      const explanation = document.createElement("div");
-      explanation.className = "lecture-quiz-explanation";
-      Controller.renderMathInto(explanation, option.explanation);
-      button.appendChild(explanation);
     });
 
-    const actions = document.createElement("div");
-    actions.className = "lecture-quiz-actions";
+    const question = session.previousQuestions[session.previousQuestions.length - 1] || "";
+    session.results.push({ question, correct: isCorrect });
+    session.index += 1;
 
-    const nextButton = document.createElement("button");
-    nextButton.className = "lecture-quiz-btn-primary";
-    nextButton.textContent = "Another Question";
+    if (isCorrect) {
+      session.correct += 1;
+      session.streak += 1;
+    } else {
+      session.streak = 0;
+    }
 
+    const feedback = el(
+      "div",
+      `la-feedback lecture-quiz-explanation ${isCorrect ? "is-correct" : "is-incorrect"}`
+    );
+    const title = el("div", "la-feedback-title");
+    title.appendChild(iconElement(isCorrect ? "check" : "alert", 16));
+    title.appendChild(el("span", "", isCorrect ? "Correct!" : "Not quite"));
+    feedback.appendChild(title);
+
+    const explanation = el("div", "la-feedback-text");
+    explanation.dir = "auto";
+    Controller.renderMathInto(explanation, chosen.explanation);
+    feedback.appendChild(explanation);
+
+    if (!isCorrect && correctOption) {
+      // The English label sits on its own line so it doesn't set the
+      // direction of a Hebrew explanation.
+      const correctBlock = el("div", "la-feedback-correct");
+      correctBlock.appendChild(el("div", "la-feedback-label", "Correct answer"));
+
+      const correctExplanation = el("div", "la-feedback-text");
+      correctExplanation.dir = "auto";
+      Controller.renderMathInto(correctExplanation, correctOption.explanation);
+      correctBlock.appendChild(correctExplanation);
+      feedback.appendChild(correctBlock);
+    }
+
+    body.appendChild(feedback);
+
+    const fill = body.querySelector<HTMLDivElement>(".la-progress-fill");
+    if (fill) {
+      fill.style.width = `${(session.index / QUIZ_SET_SIZE) * 100}%`;
+    }
+
+    const isLast = session.index >= QUIZ_SET_SIZE;
+
+    const endButton = makeButton("la-button la-button-secondary", "End");
+    endButton.addEventListener("click", () => {
+      Controller.renderQuizResults();
+    });
+
+    const nextButton = makeButton(
+      "la-button la-button-primary lecture-quiz-btn-primary",
+      isLast ? "See results" : "Next question",
+      { name: "arrow", position: "end" }
+    );
     nextButton.addEventListener("click", () => {
-      if (activeQuizTopic) {
-        Controller.loadQuizQuestion(activeQuizTopic);
+      if (isLast) {
+        Controller.renderQuizResults();
+      } else {
+        Controller.loadNextQuizQuestion();
       }
     });
 
-    const finishButton = document.createElement("button");
-    finishButton.className = "lecture-quiz-btn-secondary";
-    finishButton.textContent = "Finish";
+    if (isLast) {
+      setQuizFooter(nextButton);
+    } else {
+      setQuizFooter(endButton, nextButton);
+    }
 
-    finishButton.addEventListener("click", () => {
-      const overlay = document.getElementById("lecture-quiz-overlay");
+    feedback.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  },
 
-      if (overlay) {
-        overlay.style.display = "none";
+  renderQuizResults(): void {
+    const body = getQuizBody();
+    const session = quizSession;
+
+    if (!body || !session) {
+      return;
+    }
+
+    quizRequestToken += 1;
+    session.prefetched = null;
+
+    const answered = session.results.length;
+
+    if (answered === 0) {
+      Controller.loadQuizTopics();
+      return;
+    }
+
+    body.textContent = "";
+
+    const ratio = session.correct / answered;
+    const summary = el("div", "la-results-hero");
+    summary.appendChild(buildScoreRing(session.correct, answered));
+
+    const heading = el("h2", "la-quiz-title");
+    if (ratio >= 0.8) {
+      heading.append("Great ");
+      heading.appendChild(el("span", "la-marker", "work!"));
+    } else if (ratio >= 0.5) {
+      heading.append("Good ");
+      heading.appendChild(el("span", "la-marker", "effort!"));
+    } else {
+      heading.append("Keep ");
+      heading.appendChild(el("span", "la-marker", "practicing"));
+    }
+    summary.appendChild(heading);
+    summary.appendChild(
+      el(
+        "p",
+        "la-quiz-subtitle",
+        `You answered ${session.correct} of ${answered} correctly.`
+      )
+    );
+    body.appendChild(summary);
+
+    const card = el("div", "la-results-card");
+    const topicLabel = el("div", "la-section-label", session.topic);
+    topicLabel.dir = "auto";
+    card.appendChild(topicLabel);
+
+    session.results.forEach((result) => {
+      const row = el("div", `la-result-row ${result.correct ? "is-correct" : "is-incorrect"}`);
+      row.appendChild(iconElement(result.correct ? "check" : "close", 15, "la-result-mark"));
+
+      const text = el("div", "la-result-text");
+      text.dir = "auto";
+      Controller.renderMathInto(text, result.question);
+      row.appendChild(text);
+
+      card.appendChild(row);
+    });
+
+    body.appendChild(card);
+    body.scrollTop = 0;
+
+    const topic = session.topic;
+
+    const topicsButton = makeButton("la-button la-button-secondary", "Change topic");
+    topicsButton.addEventListener("click", () => {
+      Controller.loadQuizTopics();
+    });
+
+    const againButton = makeButton("la-button la-button-primary", "New questions", {
+      name: "retry",
+      position: "start",
+    });
+    againButton.addEventListener("click", () => {
+      Controller.startQuizSet(topic);
+    });
+
+    setQuizFooter(topicsButton, againButton);
+  },
+
+  // ---------- Summary ----------
+
+  createSummaryPanel(): HTMLDivElement {
+    const existingPanel = getPanel("lecture-summary-panel");
+
+    if (existingPanel) {
+      return existingPanel;
+    }
+
+    // A fresh panel means a fresh session: never show an older summary.
+    cachedSummaryHtml = null;
+
+    const { panel, body, footer } = createSidePanel(
+      "lecture-summary-panel",
+      "Lecture Summary"
+    );
+
+    const summaryBody = el("div", "la-summary-body");
+    summaryBody.id = "lecture-summary-body";
+    body.appendChild(summaryBody);
+
+    footer.classList.add("la-footer-actions");
+
+    const exportButton = makeButton("la-button la-button-secondary", "Export PDF", {
+      name: "download",
+      position: "start",
+    });
+    exportButton.id = "lecture-summary-export";
+    exportButton.disabled = true;
+    exportButton.addEventListener("click", () => {
+      if (cachedSummaryHtml) {
+        Controller.printSummaryHtml(cachedSummaryHtml);
       }
     });
 
-    actions.appendChild(nextButton);
-    actions.appendChild(finishButton);
-    body.appendChild(actions);
+    const practiceButton = makeButton("la-button la-button-primary", "Practice this", {
+      name: "arrow",
+      position: "end",
+    });
+    practiceButton.addEventListener("click", () => {
+      Controller.openQuizPanel();
+    });
 
-    body.scrollTop = body.scrollHeight;
+    footer.appendChild(exportButton);
+    footer.appendChild(practiceButton);
+
+    return panel;
+  },
+
+  toggleSummaryPanel(): void {
+    const panel = Controller.createSummaryPanel();
+
+    if (togglePanel(panel) && !cachedSummaryHtml && !summaryRequestPending) {
+      Controller.generateSummary();
+    }
+  },
+
+  generateSummary(): void {
+    const body = getSummaryBody();
+
+    if (!body || summaryRequestPending) {
+      return;
+    }
+
+    summaryRequestPending = true;
+    setSummaryExportEnabled(false);
+    renderStatus(
+      body,
+      "loading",
+      "Writing your summary… This can take up to a minute."
+    );
+
+    const retry = {
+      label: "Try again",
+      onClick: () => Controller.generateSummary(),
+    };
+
+    chrome.runtime.sendMessage(
+      { type: "GENERATE_SUMMARY" },
+      (response: SummaryResponse) => {
+        summaryRequestPending = false;
+
+        // The panel may have been removed (session ended) while waiting.
+        const currentBody = getSummaryBody();
+
+        if (chrome.runtime.lastError) {
+          if (currentBody) {
+            renderStatus(currentBody, "error", "Connection error. Please try again.", retry);
+          }
+          return;
+        }
+
+        if (!currentBody) {
+          return;
+        }
+
+        if (response?.ok && response.html) {
+          cachedSummaryHtml = response.html;
+          Controller.renderSummary(response.html);
+        } else {
+          renderStatus(
+            currentBody,
+            "error",
+            response?.error || "Error generating summary.",
+            retry
+          );
+        }
+      }
+    );
+  },
+
+  // Shows the generated summary inside the panel. The HTML comes from
+  // buildSummaryHtml, which escapes all model text before adding markup.
+  renderSummary(html: string): void {
+    const body = getSummaryBody();
+
+    if (!body) {
+      return;
+    }
+
+    body.textContent = "";
+
+    const toolbar = el("div", "la-summary-toolbar");
+    const time = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    toolbar.appendChild(el("span", "la-summary-meta", `Generated at ${time}`));
+
+    const regenerate = makeButton("la-ghost-button", "Regenerate", {
+      name: "retry",
+      position: "start",
+    });
+    regenerate.addEventListener("click", () => {
+      Controller.generateSummary();
+    });
+    toolbar.appendChild(regenerate);
+    body.appendChild(toolbar);
+
+    const parsed = new DOMParser().parseFromString(
+      Controller.renderMathInHtml(html),
+      "text/html"
+    );
+    const source = parsed.querySelector(".summary-content") || parsed.body;
+
+    const article = el("article", "la-summary-content");
+    article.dir = "auto";
+    article.append(
+      ...Array.from(source.childNodes).map((node) =>
+        document.importNode(node, true)
+      )
+    );
+
+    body.appendChild(article);
+    body.scrollTop = 0;
+    setSummaryExportEnabled(true);
   },
 
   // Renders text that may contain LaTeX math into an element. Plain text is
@@ -617,11 +1529,34 @@ window.Controller = {
     const pattern =
       /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
 
-    const segments = raw.split(pattern);
+    const segments = attachPunctuationToDisplayMath(raw).split(pattern);
 
-    for (const segment of segments) {
+    // Display math renders as its own block, so the blank lines the model
+    // writes around it would show up as extra empty space.
+    const isDisplaySegment = (value: string | undefined): boolean =>
+      !!value &&
+      ((value.startsWith("$$") && value.endsWith("$$")) ||
+        (value.startsWith("\\[") && value.endsWith("\\]")));
+
+    for (let i = 0; i < segments.length; i += 1) {
+      let segment = segments[i];
+
       if (!segment) {
         continue;
+      }
+
+      if (!isDisplaySegment(segment)) {
+        if (isDisplaySegment(segments[i - 1])) {
+          segment = segment.replace(/^\s*\n/, "");
+        }
+
+        if (isDisplaySegment(segments[i + 1])) {
+          segment = segment.replace(/\n\s*$/, "");
+        }
+
+        if (!segment) {
+          continue;
+        }
       }
 
       let expression: string | null = null;
@@ -660,8 +1595,21 @@ window.Controller = {
 
         target.appendChild(span);
       } else {
-        // Plain text stays textContent — never parsed as HTML.
-        target.appendChild(document.createTextNode(segment));
+        // Plain text stays text nodes — never parsed as HTML. Markdown-style
+        // **bold** runs become <strong> elements built from text.
+        const parts = segment.split(/\*\*([^*\n]+)\*\*/g);
+
+        parts.forEach((part, index) => {
+          if (!part) {
+            return;
+          }
+
+          if (index % 2 === 1) {
+            target.appendChild(el("strong", "la-strong", part));
+          } else {
+            target.appendChild(document.createTextNode(part));
+          }
+        });
       }
     }
   },
@@ -682,7 +1630,7 @@ window.Controller = {
     const pattern =
       /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
 
-    return html.replace(pattern, (match) => {
+    return attachPunctuationToDisplayMath(html).replace(pattern, (match) => {
       let expression: string | null = null;
       let isDisplay = false;
 
@@ -711,152 +1659,6 @@ window.Controller = {
         return match;
       }
     });
-  },
-
-  addChatMessage(
-    text: string,
-    sender: "user" | "assistant"
-  ): HTMLDivElement | null {
-    const messagesContainer = document.getElementById("lecture-chat-messages");
-
-    if (!messagesContainer) {
-      return null;
-    }
-
-    const message = document.createElement("div");
-    message.className = `lecture-chat-message ${sender}`;
-    message.dir = "auto";
-
-    // Render math for assistant answers; user questions stay plain text.
-    if (sender === "assistant") {
-      Controller.renderMathInto(message, text);
-    } else {
-      message.textContent = text;
-    }
-
-    messagesContainer.appendChild(message);
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
-
-    return message;
-  },
-
-  sendChatMessage(): void {
-    const input = document.getElementById(
-      "lecture-chat-input"
-    ) as HTMLInputElement | null;
-
-    if (!input) {
-      return;
-    }
-
-    const question = input.value.trim();
-
-    if (!question) {
-      return;
-    }
-
-    Controller.addChatMessage(question, "user");
-    input.value = "";
-
-    const loadingMessage = Controller.addChatMessage("", "assistant");
-
-    if (loadingMessage) {
-      loadingMessage.classList.add("lecture-chat-loading-message");
-      loadingMessage.innerHTML = `
-        <span class="lecture-chat-loading-dots" aria-label="Thinking...">
-          <span></span>
-          <span></span>
-          <span></span>
-        </span>
-      `;
-    }
-
-    chrome.runtime.sendMessage(
-      {
-        type: "ASK_LECTURE",
-        question,
-      },
-      (response: AskLectureResponse) => {
-        if (chrome.runtime.lastError) {
-          if (loadingMessage) {
-            loadingMessage.classList.remove("lecture-chat-loading-message");
-            loadingMessage.textContent = "Connection error. Please try again.";
-          }
-
-          return;
-        }
-
-        if (!response?.ok) {
-          if (loadingMessage) {
-            loadingMessage.classList.remove("lecture-chat-loading-message");
-            loadingMessage.textContent =
-              response?.error || "Error receiving a response from the server.";
-          }
-
-          return;
-        }
-
-        const answer =
-          response.answer || "No response was received from the server.";
-
-        if (loadingMessage) {
-          loadingMessage.classList.remove("lecture-chat-loading-message");
-          // Render the answer with math support.
-          Controller.renderMathInto(loadingMessage, answer);
-        }
-
-        if (response.answer) {
-          chrome.runtime.sendMessage(
-            {
-              type: "SAVE_CHAT_MESSAGE",
-              question,
-              answer: response.answer,
-            },
-            () => {
-              void chrome.runtime.lastError;
-            }
-          );
-        }
-      }
-    );
-  },
-
-  async textSummary(summaryButton: HTMLButtonElement): Promise<void> {
-    summaryButton.disabled = true;
-    summaryButton.innerHTML =
-      '<i class="fa-solid fa-spinner fa-spin fa-2x"></i>';
-    summaryButton.title = "Generating summary...";
-
-    try {
-      chrome.runtime.sendMessage(
-        {
-          type: "GENERATE_SUMMARY",
-        },
-        (response: SummaryResponse) => {
-          summaryButton.disabled = false;
-          summaryButton.innerHTML =
-            '<i class="fa-solid fa-file-lines fa-2x"></i>';
-          summaryButton.title = "Lecture Summary";
-
-          if (chrome.runtime.lastError) {
-            alert("Connection error. Please try again.");
-            return;
-          }
-
-          if (response?.ok && response.html) {
-            Controller.printSummaryHtml(response.html);
-          } else {
-            alert(response?.error || "Error generating summary.");
-          }
-        }
-      );
-    } catch {
-      summaryButton.disabled = false;
-      summaryButton.innerHTML =
-        '<i class="fa-solid fa-file-lines fa-2x"></i>';
-      summaryButton.title = "Lecture Summary";
-      alert("Error generating summary.");
-    }
   },
 
   // Renders the summary's math, injects the KaTeX stylesheet (whose relative
@@ -938,19 +1740,13 @@ window.Controller = {
   },
 
   onClick(): void {
-    const summaryButton = document.getElementById(
-      "summary"
-    ) as HTMLButtonElement;
-
-    const askButton = document.getElementById(
-      "questions"
-    ) as HTMLButtonElement;
-
+    const summaryButton = document.getElementById("summary") as HTMLButtonElement;
+    const askButton = document.getElementById("questions") as HTMLButtonElement;
     const quizButton = document.getElementById("quiz") as HTMLButtonElement;
 
     summaryButton.addEventListener("click", () => {
       Buttons.closeSecondaryButtons();
-      Controller.textSummary(summaryButton);
+      Controller.toggleSummaryPanel();
     });
 
     askButton.addEventListener("click", () => {

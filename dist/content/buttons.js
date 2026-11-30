@@ -45,7 +45,7 @@ function attachFloatingButtonGlobalListeners() {
             updateSecondaryButtonsDirection(wrapper);
         }
         if (typeof Controller !== "undefined") {
-            Controller.keepChatPanelInsideViewport();
+            Controller.keepPanelsInsideViewport();
         }
     });
 }
@@ -100,7 +100,7 @@ function setupMainButtonInteraction(wrapper, mainButton) {
             }, 0);
             updateSecondaryButtonsDirection(wrapper);
             if (typeof Controller !== "undefined") {
-                Controller.repositionChatPanelNearMainButton();
+                Controller.repositionPanelsNearMainButton();
             }
         }
         pointerId = null;
@@ -131,7 +131,7 @@ window.Buttons = {
             },
             {
                 id: "lecture-assistant-font",
-                href: "https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap",
+                href: "https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Rubik:wght@400;500;600;700&display=swap",
             },
         ];
         for (const sheet of stylesheets) {
