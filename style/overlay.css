@@ -3,7 +3,6 @@
    Palette: brand gradient #E5933C → #CC6E21, paper #FBF8F3, ink #2B2622.
    ========================================================================== */
 
-#wrapper-main-button,
 .la-panel {
   --la-gradient: linear-gradient(135deg, #e5933c 0%, #cc6e21 100%);
   --la-gradient-dark: linear-gradient(135deg, #cc6e21 0%, #a9561a 100%);
@@ -38,40 +37,41 @@
     "Segoe UI", Arial, sans-serif;
 }
 
-/* ===== Floating main button ===== */
+/* ===== Floating Buttons ===== */
 
+/* Keeps the extension controls fixed above the page content. */
 #wrapper-main-button {
   position: fixed;
-  right: 40px;
-  bottom: 32px;
+  right: 50px;
+  bottom: 30px;
   z-index: 2147483647;
   isolation: isolate;
-  width: 64px;
-  height: 64px;
-  font-family: var(--la-font);
+  width: 86px;
+  height: 86px;
   user-select: none;
   -webkit-user-select: none;
 }
 
-#wrapper-main-button .main-button {
+.main-button {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64px;
-  height: 64px;
+  width: 86px;
+  height: 86px;
   margin: 0;
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--la-gradient);
+  overflow: hidden;
+  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
   cursor: pointer;
   touch-action: none;
   box-shadow:
-    0 0 0 4px rgba(255, 255, 255, 0.9),
-    0 6px 18px rgba(170, 85, 20, 0.38);
-  transition: transform 0.2s ease, box-shadow 0.25s ease, background 0.2s ease;
+    0 6px 18px rgba(230, 126, 34, 0.4),
+    0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: transform 0.2s ease, box-shadow 0.25s ease, filter 0.2s ease;
 }
 
 #wrapper-main-button.is-dragging .main-button {
@@ -80,200 +80,122 @@
   transition: none;
 }
 
-#wrapper-main-button .main-button:hover {
+.main-button:hover {
   transform: scale(1.05);
+  filter: brightness(1.04);
   box-shadow:
-    0 0 0 4px rgba(255, 255, 255, 0.95),
-    0 10px 24px rgba(170, 85, 20, 0.45);
-}
-
-#wrapper-main-button .main-button:focus-visible {
-  outline: 3px solid #ffffff;
-  outline-offset: 4px;
+    0 10px 26px rgba(230, 126, 34, 0.5),
+    0 3px 8px rgba(0, 0, 0, 0.25);
 }
 
 .main-button-logo {
   display: block;
-  width: 40px;
-  height: 40px;
+  width: 60px;
+  height: 60px;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
   object-fit: contain;
   filter: brightness(0) invert(1);
+  transform: scale(1.25);
 }
 
-.main-button-close {
-  display: none;
-  color: #ffffff;
-  pointer-events: none;
-}
-
-.main-button-close .la-icon {
-  display: block;
-}
-
-/* Red dot on the button while the lecture is being transcribed. */
-.main-button-status {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--la-recording);
-  border: 2.5px solid #ffffff;
-  box-sizing: border-box;
-  display: none;
-  pointer-events: none;
-}
-
-#wrapper-main-button.is-recording .main-button-status {
-  display: block;
-  animation: la-pulse 2s ease-in-out infinite;
-}
-
-#wrapper-main-button.is-open .main-button {
-  background: var(--la-gradient-dark);
-}
-
-#wrapper-main-button.is-open .main-button-logo,
-#wrapper-main-button.is-open .main-button-status {
-  display: none;
-}
-
-#wrapper-main-button.is-open .main-button-close {
-  display: flex;
-}
-
-/* Secondary actions: round icon button with a label tag beside it. */
+/* Secondary actions remain hidden until the main button is clicked. */
 #secondary-buttons {
   position: absolute;
-  right: 8px;
+  left: 50%;
   display: none;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
 }
 
 #wrapper-main-button.menu-up #secondary-buttons {
-  bottom: calc(100% + 14px);
+  bottom: 10px;
 }
 
 #wrapper-main-button.menu-down #secondary-buttons {
-  top: calc(100% + 14px);
-  flex-direction: column-reverse;
+  top: 10px;
 }
 
-#wrapper-main-button.labels-right #secondary-buttons {
-  right: auto;
-  left: 8px;
-  align-items: flex-start;
+#wrapper-main-button.is-open .main-button {
+  visibility: hidden;
+  pointer-events: none;
 }
 
+/* Reveals the secondary actions with a short entrance animation. */
 #wrapper-main-button.is-open #secondary-buttons {
   display: flex;
 }
 
 #wrapper-main-button.is-open.menu-up #secondary-buttons {
-  animation: lecture-buttons-in-up 0.2s ease-out;
+  animation: lecture-buttons-in-up 0.22s ease-out;
 }
 
 #wrapper-main-button.is-open.menu-down #secondary-buttons {
-  animation: lecture-buttons-in-down 0.2s ease-out;
+  animation: lecture-buttons-in-down 0.22s ease-out;
 }
 
-#wrapper-main-button .lecture-action-button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-  font-family: var(--la-font);
-}
-
-#wrapper-main-button.labels-right .lecture-action-button {
-  flex-direction: row-reverse;
-}
-
-.lecture-action-label {
-  height: 30px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  border-radius: 8px;
-  background: #ffffff;
-  color: var(--la-ink);
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.16);
-}
-
-.lecture-action-icon {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #ffffff;
-  border: 1px solid var(--la-tint-border);
-  color: var(--la-accent-icon);
-  box-shadow: 0 3px 10px rgba(80, 40, 10, 0.18);
-  box-sizing: border-box;
-  transition: transform 0.15s ease, background 0.15s ease;
-}
-
-#wrapper-main-button .lecture-action-button:hover .lecture-action-icon,
-#wrapper-main-button .lecture-action-button:focus-visible .lecture-action-icon {
-  transform: scale(1.06);
-  background: var(--la-tint);
-}
-
-#wrapper-main-button .lecture-action-button:focus-visible {
-  outline: none;
-}
-
-#wrapper-main-button .lecture-action-button:focus-visible .lecture-action-label {
-  outline: 2px solid var(--la-accent);
-}
-
+/* Animates the secondary buttons toward the available space. */
 @keyframes lecture-buttons-in-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate(-50%, 8px);
   }
+
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 }
 
 @keyframes lecture-buttons-in-down {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translate(-50%, -8px);
   }
+
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 }
 
-@keyframes la-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(229, 72, 77, 0);
-  }
+/* Shared appearance for the secondary action buttons. */
+.lecture-action-button {
+  display: flex;
+  flex: 0 0 66px;
+  align-items: center;
+  justify-content: center;
+  width: 66px;
+  height: 66px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
+  color: white;
+  cursor: pointer;
+  box-shadow:
+    0 5px 14px rgba(230, 126, 34, 0.35),
+    0 2px 5px rgba(0, 0, 0, 0.18);
+  transition: transform 0.2s ease, box-shadow 0.3s ease, background 0.25s ease,
+    filter 0.2s ease;
+}
+
+/* Provides clear visual feedback for interactive secondary actions. */
+.lecture-action-button:hover {
+  background: linear-gradient(135deg, #6a9bfa 0%, #4d86f8 100%);
+  transform: scale(1.1);
+  filter: brightness(1.03);
+  box-shadow:
+    0 8px 20px rgba(77, 134, 248, 0.4),
+    0 3px 8px rgba(0, 0, 0, 0.2);
+}
+
+.lecture-action-button i {
+  font-size: 33px;
 }
 
 /* ===== Side panel shell (chat, quiz, summary) ===== */

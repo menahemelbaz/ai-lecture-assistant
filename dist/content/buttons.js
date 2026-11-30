@@ -1,7 +1,7 @@
 "use strict";
 const FLOATING_BUTTON_MARGIN = 12;
 const MAIN_BUTTON_DRAG_THRESHOLD = 6;
-const SECONDARY_BUTTONS_SPAN = 200;
+const SECONDARY_BUTTONS_SPAN = 228;
 let floatingButtonGlobalListenersAttached = false;
 function placeFloatingButton(wrapper, left, top) {
     const maxLeft = Math.max(FLOATING_BUTTON_MARGIN, window.innerWidth - wrapper.offsetWidth - FLOATING_BUTTON_MARGIN);
@@ -19,9 +19,6 @@ function updateSecondaryButtonsDirection(wrapper) {
         availableAbove >= availableBelow;
     wrapper.classList.toggle("menu-up", openUp);
     wrapper.classList.toggle("menu-down", !openUp);
-    // Labels sit on the side of the screen with more room, so they never clip.
-    const buttonIsOnLeft = rect.left + rect.width / 2 < window.innerWidth / 2;
-    wrapper.classList.toggle("labels-right", buttonIsOnLeft);
 }
 function attachFloatingButtonGlobalListeners() {
     if (floatingButtonGlobalListenersAttached) {
@@ -125,34 +122,36 @@ function setupMainButtonInteraction(wrapper, mainButton) {
     });
 }
 window.Buttons = {
-    addFontsLink() {
-        // Loads the UI fonts once to prevent duplicate link elements.
-        const linkId = "lecture-assistant-font";
-        if (document.getElementById(linkId)) {
-            return;
+    addIconsLink() {
+        // Loads each external UI stylesheet once to prevent duplicate link elements.
+        const stylesheets = [
+            {
+                id: "lecture-assistant-icons",
+                href: "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css",
+            },
+            {
+                id: "lecture-assistant-font",
+                href: "https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Rubik:wght@400;500;600;700&display=swap",
+            },
+        ];
+        for (const sheet of stylesheets) {
+            if (document.getElementById(sheet.id)) {
+                continue;
+            }
+            const link = document.createElement("link");
+            link.id = sheet.id;
+            link.rel = "stylesheet";
+            link.href = sheet.href;
+            document.head.appendChild(link);
         }
-        const link = document.createElement("link");
-        link.id = linkId;
-        link.rel = "stylesheet";
-        link.href =
-            "https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Rubik:wght@500;600;700&display=swap";
-        document.head.appendChild(link);
     },
-    // Builds one menu action: a round icon button with a text label beside it.
-    createButton(iconName, id, label) {
+    createButton(iconClass, iconSize, className, id = "", title = "") {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "lecture-action-button";
+        button.innerHTML = `<i class="${iconClass} fa-${iconSize}"></i>`;
+        button.className = className;
         button.id = id;
-        button.setAttribute("aria-label", label);
-        const labelElement = document.createElement("span");
-        labelElement.className = "lecture-action-label";
-        labelElement.textContent = label;
-        const iconElement = document.createElement("span");
-        iconElement.className = "lecture-action-icon";
-        iconElement.innerHTML = Icons.svg(iconName, 22);
-        button.appendChild(labelElement);
-        button.appendChild(iconElement);
+        button.title = title;
         return button;
     },
     createMainButton() {
@@ -160,37 +159,28 @@ window.Buttons = {
         mainButton.type = "button";
         mainButton.className = "main-button";
         mainButton.title = "AI Lecture Assistant";
-        mainButton.setAttribute("aria-label", "AI Lecture Assistant menu");
         mainButton.setAttribute("aria-controls", "secondary-buttons");
         mainButton.setAttribute("aria-expanded", "false");
         const mainLogo = document.createElement("img");
         mainLogo.src = chrome.runtime.getURL("images/logo.png");
-        mainLogo.alt = "";
+        mainLogo.alt = "AI Lecture Assistant";
         mainLogo.className = "main-button-logo";
         mainLogo.draggable = false;
-        // Shown instead of the logo while the menu is open.
-        const closeIcon = document.createElement("span");
-        closeIcon.className = "main-button-close";
-        closeIcon.innerHTML = Icons.svg("close", 26);
-        // Small red dot that signals an active transcription.
-        const statusDot = document.createElement("span");
-        statusDot.className = "main-button-status";
-        statusDot.setAttribute("aria-hidden", "true");
         mainButton.appendChild(mainLogo);
-        mainButton.appendChild(closeIcon);
-        mainButton.appendChild(statusDot);
         return mainButton;
     },
     createButtons() {
-        Buttons.addFontsLink();
+        Buttons.addIconsLink();
         // Groups the secondary actions so the overlay can reveal them together.
-        // Chat is last so it sits closest to the main button when opening upward.
         const container = document.createElement("div");
         container.id = "secondary-buttons";
         container.setAttribute("aria-hidden", "true");
-        container.appendChild(Buttons.createButton("summary", "summary", "Lecture summary"));
-        container.appendChild(Buttons.createButton("quiz", "quiz", "Practice quiz"));
-        container.appendChild(Buttons.createButton("chat", "questions", "Chat"));
+        const summaryButton = Buttons.createButton("fa-solid fa-file-lines", "3x", "lecture-action-button", "summary", "Summarize Lecture");
+        const askButton = Buttons.createButton("fa-solid fa-comment", "3x", "lecture-action-button", "questions", "Ask about the lecture");
+        const quizButton = Buttons.createButton("fa-solid fa-list-check", "3x", "lecture-action-button", "quiz", "Practice Lecture Topics");
+        container.appendChild(summaryButton);
+        container.appendChild(askButton);
+        container.appendChild(quizButton);
         // The wrapper combines the main trigger and secondary actions for hover behavior.
         const wrapper = document.createElement("div");
         wrapper.id = "wrapper-main-button";
@@ -205,7 +195,6 @@ window.Buttons = {
         setupMainButtonInteraction(wrapper, mainButton);
         attachFloatingButtonGlobalListeners();
         updateSecondaryButtonsDirection(wrapper);
-        Controller.syncPlaybackState();
     },
     toggleSecondaryButtons() {
         const wrapper = document.getElementById("wrapper-main-button");
