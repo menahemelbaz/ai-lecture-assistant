@@ -366,16 +366,6 @@
   50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); }
 }
 
-.la-icon-button { color: var(--la-muted); }
-.la-panel.la-header-light .la-icon-button:hover { background: #f6efe6; color: var(--la-ink); }
-
-.la-panel.la-header-compact .la-panel-header {
-  height: 48px;
-  padding-left: 16px;
-}
-.la-panel.la-header-compact .la-panel-title { font-size: 16px; font-weight: 600; letter-spacing: 0; }
-.la-panel.la-header-compact .la-status { height: 22px; padding: 0 8px; font-size: 11.5px; }
-
 .la-icon-button {
   width: 34px;
   height: 34px;
