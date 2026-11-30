@@ -69,7 +69,7 @@ async function fetchTopics(transcript) {
     }
     return { ok: true, enoughContent: true, topics };
 }
-async function fetchQuestion(transcript, topic) {
+async function fetchQuestion(transcript, topic, previousQuestions = []) {
     const cleaned = transcript.trim();
     const cleanedTopic = topic.trim();
     if (cleaned.length < MIN_NONEMPTY_LENGTH) {
@@ -80,8 +80,8 @@ async function fetchQuestion(transcript, topic) {
     }
     const result = await OpenAiClient.createChatCompletion({
         model: MODEL,
-        messages: buildQuizQuestionMessages(cleanedTopic, cleaned),
-        temperature: 0.6,
+        messages: buildQuizQuestionMessages(cleanedTopic, cleaned, previousQuestions),
+        temperature: 0.7,
         max_tokens: 800,
         response_format: { type: "json_object" },
     });

@@ -1,3 +1,41 @@
+/* ==========================================================================
+   AI Lecture Assistant — injected UI
+   Palette: brand gradient #E5933C → #CC6E21, paper #FBF8F3, ink #2B2622.
+   ========================================================================== */
+
+.la-panel {
+  --la-gradient: linear-gradient(135deg, #e5933c 0%, #cc6e21 100%);
+  --la-gradient-dark: linear-gradient(135deg, #cc6e21 0%, #a9561a 100%);
+  --la-paper: #fbf8f3;
+  --la-card: #ffffff;
+  --la-border: #ede2d5;
+  --la-border-strong: #e2d4c4;
+  --la-tint: #fff1e3;
+  --la-tint-border: #f5d2ae;
+  --la-marker: #ffd9a8;
+  --la-accent: #d9761f;
+  --la-accent-icon: #c25e12;
+  --la-accent-text: #8f470f;
+  --la-primary: #b25a15;
+  --la-primary-hover: #9a4d11;
+  --la-ink: #2b2622;
+  --la-muted: #6b625a;
+  --la-faint: #a39383;
+  --la-green: #2e9e5b;
+  --la-green-text: #1f7a43;
+  --la-green-tint: #e6f6ec;
+  --la-green-border: #bfe5cd;
+  --la-red: #d64545;
+  --la-red-text: #b53030;
+  --la-red-tint: #fdecec;
+  --la-red-border: #f3c4c4;
+  --la-recording: #e5484d;
+  --la-font: "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  --la-font-display: "Rubik", "Heebo", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Arial, sans-serif;
+}
+
 /* ===== Floating Buttons ===== */
 
 /* Keeps the extension controls fixed above the page content. */
@@ -159,506 +197,1111 @@
   font-size: 33px;
 }
 
-/* ===== Chat Panel ===== */
+/* ===== Side panel shell (chat, quiz, summary) ===== */
 
-/* Positions the lecture chat beside the floating extension controls. */
-#lecture-chat-panel {
+.la-panel {
   position: fixed;
-  right: 170px;
-  bottom: 35px;
+  right: 120px;
+  bottom: 32px;
   z-index: 2147483647;
   display: none;
   flex-direction: column;
-  width: min(420px, calc(100vw - 24px));
-  height: min(520px, calc(100vh - 24px));
-  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: none;
+  inset: auto;
+  width: 400px;
+  height: 640px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   overflow: hidden;
-  border-radius: 22px;
-  background-color: #ffffff;
-  color: #1f2430;
-  font-family: "Rubik", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial,
-    sans-serif;
+  border-radius: 20px;
+  background: var(--la-paper);
+  color: var(--la-ink);
+  font-family: var(--la-font);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  /* The UI is English: don't inherit RTL from Hebrew host pages. Text from
+     the user or the model sets its own direction with dir="auto". */
+  direction: ltr;
+  /* "start" lets every element with dir="auto" align to its own language. */
+  text-align: start;
+  text-transform: none;
   box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.32),
-    0 4px 12px rgba(0, 0, 0, 0.2);
-  animation: lecture-chat-in 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
+    0 24px 60px rgba(60, 30, 5, 0.22),
+    0 4px 14px rgba(60, 30, 5, 0.12);
+  animation: la-panel-in 0.2s ease-out;
 }
 
-#lecture-chat-panel.is-dragging {
-  user-select: none;
-  -webkit-user-select: none;
+.la-panel *,
+.la-panel *::before,
+.la-panel *::after {
+  box-sizing: border-box;
 }
 
-/* Introduces the chat panel with a subtle rise and scale. */
-@keyframes lecture-chat-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.la-panel h1,
+.la-panel h2,
+.la-panel h3,
+.la-panel p,
+.la-panel ul,
+.la-panel ol {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
-#lecture-chat-header {
-  position: relative;
-  display: flex;
+.la-panel button,
+.la-panel input {
+  font-family: var(--la-font);
+  letter-spacing: normal;
+  text-transform: none;
+  margin: 0;
+}
+
+.la-panel button {
+  cursor: pointer;
+}
+
+.la-panel button:disabled {
+  cursor: default;
+}
+
+.la-panel .la-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.la-icon-wrap {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin: 12px;
-  padding: 14px 18px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
-  color: white;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  font-size: 15px;
-  font-weight: 600;
-  box-shadow: 0 6px 18px rgba(230, 126, 34, 0.35);
+  flex-shrink: 0;
 }
 
-#lecture-chat-panel.is-dragging #lecture-chat-header {
+.la-panel.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@keyframes la-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.la-panel-header {
+  flex-shrink: 0;
+  height: 60px;
+  padding: 0 10px 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 255, 255, 0.18) 0%, transparent 55%),
+    linear-gradient(135deg, #d97a2b 0%, #bf5f1a 60%, #a9521a 100%);
+  color: #ffffff;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+}
+
+.la-panel.is-dragging .la-panel-header {
   cursor: grabbing;
 }
 
-#lecture-chat-title {
-  pointer-events: none;
-  text-align: center;
-  font-size: 16px;
-  font-weight: 600;
+.la-panel-title {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--la-font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-#lecture-chat-close {
-  position: absolute;
-  left: 14px;
-  top: 50%;
+.la-status {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(60, 25, 0, 0.26);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.la-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  animation: la-live 1.8s ease-in-out infinite;
+}
+
+.la-status.is-paused .la-status-dot {
+  background: transparent;
+  border: 1.5px solid #ffffff;
+  animation: none;
+}
+
+@keyframes la-live {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); }
+}
+
+.la-icon-button {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #ffffff;
+  transition: background 0.15s ease;
+}
+
+.la-icon-button:hover,
+.la-icon-button:focus-visible {
+  background: rgba(70, 30, 0, 0.2);
+  outline: none;
+}
+
+.la-panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--la-paper);
+}
+
+.la-panel-footer {
+  flex-shrink: 0;
+  padding: 12px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--la-border);
+  background: #ffffff;
+}
+
+.la-panel-footer:empty {
+  display: none;
+}
+
+.la-panel-footer.la-footer-actions {
+  flex-direction: row;
+  padding: 12px 16px 14px;
+}
+
+/* Scrollbars stay hidden until the pointer is over the scrolling area. */
+.la-chat-messages,
+.la-quiz-body,
+.la-summary-body {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.2s ease;
+}
+
+.la-chat-messages:hover,
+.la-quiz-body:hover,
+.la-summary-body:hover {
+  scrollbar-color: rgba(107, 98, 90, 0.35) transparent;
+}
+
+/* Fallback for Chrome versions without scrollbar-color support. */
+.la-chat-messages::-webkit-scrollbar,
+.la-quiz-body::-webkit-scrollbar,
+.la-summary-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.la-chat-messages::-webkit-scrollbar-thumb,
+.la-quiz-body::-webkit-scrollbar-thumb,
+.la-summary-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+
+.la-chat-messages:hover::-webkit-scrollbar-thumb,
+.la-quiz-body:hover::-webkit-scrollbar-thumb,
+.la-summary-body:hover::-webkit-scrollbar-thumb {
+  background: rgba(107, 98, 90, 0.35);
+}
+
+/* ===== Shared pieces ===== */
+
+.la-marker {
+  background: linear-gradient(transparent 52%, var(--la-marker) 52%);
+  padding: 0 2px;
+}
+
+.la-section-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--la-muted);
+}
+
+.la-button {
+  height: 46px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.la-button-primary {
+  flex: 1;
+  border: none;
+  background: var(--la-primary);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(178, 90, 21, 0.3);
+}
+
+.la-button-primary:hover {
+  background: var(--la-primary-hover);
+}
+
+.la-button-secondary {
+  border: 1.5px solid #f0cfa9;
+  background: #ffffff;
+  color: var(--la-accent-text);
+}
+
+.la-button-secondary:hover {
+  background: var(--la-tint);
+}
+
+.la-button:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.la-button:focus-visible,
+.la-suggestion:focus-visible,
+.lecture-quiz-option:focus-visible,
+.la-ghost-button:focus-visible {
+  outline: 2px solid var(--la-accent);
+  outline-offset: 2px;
+}
+
+.la-button-small {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+
+.la-ghost-button {
+  height: 28px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--la-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.la-ghost-button:hover {
+  background: #f6efe6;
+  color: var(--la-ink);
+}
+
+/* Loading / error / info state in the middle of a panel. */
+.la-state {
+  flex: 1;
+  margin: auto;
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.la-state-text {
+  max-width: 290px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--la-muted);
+}
+
+.la-state-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--la-tint);
+  color: var(--la-accent-icon);
+}
+
+.la-state-error .la-state-icon {
+  background: var(--la-red-tint);
+  color: var(--la-red-text);
+}
+
+.la-spinner {
   width: 32px;
   height: 32px;
-  border: none;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  color: white;
-  cursor: pointer;
-  font-size: 18px;
-  transform: translateY(-50%);
-  transition: background 0.18s ease, transform 0.18s ease;
+  border: 3px solid #efe5d9;
+  border-top-color: var(--la-accent);
+  animation: la-spin 0.8s linear infinite;
 }
 
-#lecture-chat-close:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: translateY(-50%) rotate(90deg);
+@keyframes la-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-/* Allows the message history to scroll independently of the panel. */
-#lecture-chat-messages {
+/* ===== Chat ===== */
+
+.la-chat-messages {
   flex: 1;
-  padding: 8px 14px 14px;
+  min-height: 0;
   overflow-y: auto;
-  background-color: #ffffff;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.la-chat-welcome {
+  margin: auto 0;
+  padding: 16px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.la-welcome-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.la-welcome-logo {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  background: var(--la-tint);
+  border: 1px solid var(--la-tint-border);
+}
+
+.la-welcome-logo img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.la-panel .la-welcome-title,
+.la-panel .la-quiz-title {
+  margin-top: 4px;
+  font-family: var(--la-font-display);
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--la-ink);
+}
+
+.la-panel .la-welcome-text,
+.la-panel .la-quiz-subtitle {
+  max-width: 320px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--la-muted);
+}
+
+.la-suggestions,
+.la-topic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.la-suggestion {
+  min-height: 48px;
+  width: 100%;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--la-border);
+  border-radius: 12px;
+  background: var(--la-card);
+  color: var(--la-ink);
+  text-align: start;
+  box-shadow: 0 1px 2px rgba(80, 40, 10, 0.06);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.la-suggestion:hover {
+  border-color: var(--la-tint-border);
+  box-shadow: 0 3px 10px rgba(80, 40, 10, 0.08);
+}
+
+.la-suggestion-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--la-tint);
+  color: var(--la-accent-icon);
+}
+
+.la-suggestion-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.la-suggestion-chevron {
+  color: var(--la-faint);
 }
 
 .lecture-chat-message {
-  max-width: 85%;
-  margin-bottom: 12px;
-  padding: 11px 14px;
-  border-radius: 16px;
   font-size: 14px;
-  line-height: 1.5;
-  word-break: break-word;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
 }
 
-/* User and assistant messages retain right-to-left text direction. */
 .lecture-chat-message.user {
-  margin-left: auto;
-  background: linear-gradient(135deg, #6a9bfa 0%, #4d86f8 100%);
-  color: white;
-  text-align: right;
-  box-shadow: 0 4px 12px rgba(77, 134, 248, 0.28);
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--la-tint);
+  border: 1px solid var(--la-tint-border);
+  white-space: pre-wrap;
 }
 
 .lecture-chat-message.assistant {
-  margin-right: auto;
-  background-color: #ffffff;
-  color: #1f2430;
-  text-align: start;
-  border: 1px solid #eceef1;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  align-self: stretch;
+  padding: 12px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 14px;
+  background: var(--la-card);
+  border: 1px solid var(--la-border);
+  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
 }
 
-.lecture-chat-loading-message {
-  width: fit-content;
-  min-width: 52px;
+.lecture-chat-message.assistant.lecture-chat-loading-message {
+  padding-bottom: 12px;
+}
+
+.la-answer-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.la-answer-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--la-tint);
+  color: var(--la-accent-icon);
+}
+
+.la-answer-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--la-muted);
+}
+
+.la-answer-content {
+  white-space: pre-line;
+  unicode-bidi: plaintext;
+}
+
+.lecture-chat-message.is-error {
+  border-color: var(--la-red-border);
+  background: var(--la-red-tint);
+}
+
+.lecture-chat-message.is-error .la-answer-content {
+  color: var(--la-red-text);
+}
+
+/* Math always reads left-to-right, even inside Hebrew text. */
+.la-panel .katex {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.la-panel .la-strong {
+  font-weight: 600;
+  background: linear-gradient(transparent 55%, var(--la-marker) 55%);
+}
+
+.la-answer-actions {
+  display: flex;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid #f1e8dd;
 }
 
 .lecture-chat-loading-dots {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-flex;
   gap: 5px;
-  height: 18px;
+  padding: 6px 0;
 }
 
-/* Pulsing dots indicate that an answer is being generated. */
 .lecture-chat-loading-dots span {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background-color: #e67e22;
-  opacity: 0.3;
-  animation: lecture-chat-dot-pulse 1.2s infinite ease-in-out;
-}
-
-.lecture-chat-loading-dots span:nth-child(1) {
-  animation-delay: 0s;
+  background: var(--la-accent);
+  animation: la-dot 1.2s ease-in-out infinite;
 }
 
 .lecture-chat-loading-dots span:nth-child(2) {
-  animation-delay: 0.2s;
+  animation-delay: 0.15s;
 }
 
 .lecture-chat-loading-dots span:nth-child(3) {
-  animation-delay: 0.4s;
+  animation-delay: 0.3s;
 }
 
-@keyframes lecture-chat-dot-pulse {
-
+@keyframes la-dot {
   0%,
   80%,
   100% {
     opacity: 0.3;
-    transform: scale(1);
+    transform: translateY(0);
   }
-
   40% {
     opacity: 1;
-    transform: scale(1.25);
+    transform: translateY(-3px);
   }
 }
 
-/* Keeps the input direction separate from the right-to-left message text. */
-#lecture-chat-input-row {
+.la-chat-input-row {
+  height: 48px;
+  padding: 0 6px 0 14px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 12px 12px;
-  padding: 10px;
-  border: 1px solid #eceef1;
-  border-radius: 16px;
-  background-color: #ffffff;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
-  direction: ltr;
+  border: 1.5px solid var(--la-border-strong);
+  border-radius: 14px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-#lecture-chat-input {
+.la-chat-input-row:focus-within {
+  border-color: var(--la-accent);
+  box-shadow: 0 0 0 3px rgba(217, 118, 31, 0.15);
+}
+
+.la-panel #lecture-chat-input {
   flex: 1;
-  padding: 11px 13px;
-  border: 1.5px solid #e6e8ec;
-  border-radius: 12px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
   outline: none;
-  text-align: start;
-  font-family: "Rubik", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial,
-    sans-serif;
+  background: transparent;
+  box-shadow: none;
+  color: var(--la-ink);
   font-size: 14px;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-#lecture-chat-input:focus {
-  border-color: #e67e22;
-  box-shadow: 0 0 0 3px rgba(230, 126, 34, 0.12);
+.la-panel #lecture-chat-input::placeholder {
+  color: #7a7068;
+  opacity: 1;
 }
 
-#lecture-chat-send {
-  display: flex;
+.la-send-button {
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  padding: 0;
   border: none;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
-  color: white;
-  cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.18s ease;
+  border-radius: 10px;
+  background: var(--la-gradient);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(204, 110, 33, 0.35);
+  transition: transform 0.15s ease;
 }
 
-#lecture-chat-send:hover {
-  transform: scale(1.06);
-  filter: brightness(1.04);
-  box-shadow: 0 6px 16px rgba(230, 126, 34, 0.35);
+.la-send-button:hover {
+  transform: scale(1.05);
 }
 
-#lecture-chat-send i {
-  font-size: 16px;
+.la-send-button:focus-visible {
+  outline: 2px solid var(--la-accent);
+  outline-offset: 2px;
 }
 
-/* ===== Quiz Modal ===== */
-
-/* Creates a full-screen backdrop above both the page and chat controls.
-   The modal is pulled toward the right, near the floating button, instead of
-   being centered on screen. */
-#lecture-quiz-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 10000;
-  display: none;
-  align-items: center;
-  justify-content: flex-end;
-  direction: ltr;
-  width: 100vw;
-  height: 100vh;
-  box-sizing: border-box;
-  padding-right: 260px;
-  background-color: rgba(17, 17, 20, 0.68);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  animation: lecture-quiz-overlay-in 0.2s ease-out;
+.la-disclaimer {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--la-muted);
+  text-align: center;
 }
 
-/* Fades the quiz backdrop into view. */
-@keyframes lecture-quiz-overlay-in {
-  from {
-    opacity: 0;
-  }
+/* ===== Practice quiz ===== */
 
-  to {
-    opacity: 1;
-  }
-}
-
-/* Constrains the quiz to the viewport while preserving internal scrolling. */
-#lecture-quiz-modal {
+.la-quiz-body,
+.la-summary-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  width: 540px;
-  max-width: 92vw;
-  max-height: 82vh;
+  gap: 12px;
+}
+
+.la-quiz-intro {
+  padding: 8px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.la-quiz-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.la-quiz-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.la-quiz-counter {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--la-muted);
+}
+
+.la-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--la-tint);
+  color: var(--la-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.la-streak .la-icon-wrap {
+  color: var(--la-accent-icon);
+}
+
+.la-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #efe5d9;
   overflow: hidden;
-  border-radius: 22px;
-  background-color: #ffffff;
-  color: #1f2430;
-  font-family: "Rubik", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial,
-    sans-serif;
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.4),
-    0 4px 14px rgba(0, 0, 0, 0.25);
-  animation: lecture-quiz-modal-in 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
-/* Introduces the quiz modal with a subtle rise and scale. */
-@keyframes lecture-quiz-modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.la-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--la-gradient);
+  transition: width 0.35s ease;
 }
 
-/* Absolute close-button positioning keeps the title visually centered. */
-#lecture-quiz-header {
-  position: relative;
+.la-question-card {
+  padding: 12px 14px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px 22px;
-  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
-  color: white;
-}
-
-#lecture-quiz-title {
-  text-align: center;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-}
-
-#lecture-quiz-close {
-  position: absolute;
-  left: 18px;
-  top: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  color: white;
-  cursor: pointer;
-  font-size: 18px;
-  transform: translateY(-50%);
-  transition: background 0.18s ease, transform 0.18s ease;
-}
-
-#lecture-quiz-close:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: translateY(-50%) rotate(90deg);
-}
-
-/* Uses right-to-left layout for lecture topics, questions, and feedback. */
-#lecture-quiz-body {
-  flex: 1;
-  padding: 24px;
-  overflow-y: auto;
-  background-color: #f6f7f9;
-  text-align: start;
-  font-size: 15px;
-  line-height: 1.6;
-  color: #1f2430;
-}
-
-.lecture-quiz-heading {
-  margin: 0 0 16px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: #2a2f3a;
-}
-
-.lecture-quiz-topic {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  margin-bottom: 12px;
-  padding: 15px 18px;
-  border: 1.5px solid #e6e8ec;
+  flex-direction: column;
+  gap: 6px;
   border-radius: 14px;
-  background-color: #ffffff;
-  color: #1f2430;
-  font-family: inherit;
-  font-size: 15.5px;
-  font-weight: 500;
-  text-align: start;
-  cursor: pointer;
-  transition: border-color 0.18s ease, transform 0.14s ease,
-    box-shadow 0.18s ease, background 0.18s ease;
+  background: var(--la-card);
+  border: 1px solid var(--la-border);
+  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
 }
 
-.lecture-quiz-topic:hover {
-  border-color: #e67e22;
-  background-color: #fff8f2;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(230, 126, 34, 0.16);
+.la-question-topic {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--la-muted);
+}
+
+.la-panel .la-question-text {
+  font-family: var(--la-font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--la-ink);
+  unicode-bidi: plaintext;
+}
+
+.la-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .lecture-quiz-option {
-  display: block;
   width: 100%;
-  margin-bottom: 12px;
-  padding: 15px 18px;
-  border: 1.5px solid #e6e8ec;
-  border-radius: 14px;
-  background-color: #ffffff;
-  color: #1f2430;
-  font-family: inherit;
-  font-size: 15px;
-  line-height: 1.5;
+  min-height: 46px;
+  padding: 8px 12px 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--la-border);
+  border-radius: 12px;
+  background: var(--la-card);
+  color: var(--la-ink);
   text-align: start;
-  cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease,
-    transform 0.14s ease;
+  font-size: 14.5px;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.lecture-quiz-option:hover {
-  border-color: #e67e22;
-  background-color: #fff8f2;
-  transform: translateY(-1px);
+.lecture-quiz-option:not(:disabled):hover {
+  border-color: var(--la-accent);
+  background: #fff7ee;
 }
 
-/* Answer-state styles are applied after the user selects an option. */
-.lecture-quiz-option.correct {
-  border-color: #2ecc71;
-  background-color: #ecfdf3;
+.la-option-letter {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #f6efe6;
+  color: var(--la-muted);
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.lecture-quiz-option.incorrect {
-  border-color: #e74c3c;
-  background-color: #fef2f2;
+.la-option-text {
+  flex: 1;
+  min-width: 0;
+  unicode-bidi: plaintext;
 }
 
-/* Prevents answered options from retaining interactive hover behavior. */
 .lecture-quiz-option.answered {
   cursor: default;
 }
 
-.lecture-quiz-option.answered:hover {
-  transform: none;
+.lecture-quiz-option.answered:not(.correct):not(.incorrect) {
+  opacity: 0.6;
 }
 
-.lecture-quiz-explanation {
-  margin-top: 8px;
+.lecture-quiz-option.correct {
+  border: 2px solid var(--la-green);
+  background: var(--la-green-tint);
+}
+
+.lecture-quiz-option.correct .la-option-letter {
+  background: var(--la-green);
+  color: #ffffff;
+}
+
+.lecture-quiz-option.correct .la-option-mark {
+  color: var(--la-green-text);
+}
+
+.lecture-quiz-option.incorrect {
+  border: 2px solid var(--la-red);
+  background: var(--la-red-tint);
+}
+
+.lecture-quiz-option.incorrect .la-option-letter {
+  background: var(--la-red);
+  color: #ffffff;
+}
+
+.lecture-quiz-option.incorrect .la-option-mark {
+  color: var(--la-red-text);
+}
+
+.la-feedback {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 12px;
   font-size: 13.5px;
   line-height: 1.55;
-  color: #4a5160;
-  font-weight: 400;
+  animation: la-panel-in 0.2s ease-out;
 }
 
-.lecture-quiz-actions {
+.la-feedback.is-correct {
+  background: var(--la-green-tint);
+  border: 1px solid var(--la-green-border);
+}
+
+.la-feedback.is-incorrect {
+  background: #ffffff;
+  border: 1px solid var(--la-border);
+}
+
+.la-feedback-title {
   display: flex;
-  gap: 12px;
-  margin-top: 20px;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
 }
 
-.lecture-quiz-btn-primary {
-  flex: 1;
-  padding: 14px 18px;
-  border: none;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
-  color: white;
-  font-family: inherit;
-  font-size: 15px;
+.la-feedback.is-correct .la-feedback-title {
+  color: var(--la-green-text);
+}
+
+.la-feedback.is-incorrect .la-feedback-title {
+  color: var(--la-red-text);
+}
+
+.la-feedback-text {
+  unicode-bidi: plaintext;
+}
+
+.la-feedback-correct {
+  padding-top: 6px;
+  border-top: 1px solid #f1e8dd;
+}
+
+.la-feedback-correct {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.la-feedback-label {
+  font-size: 12.5px;
   font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.18s ease, filter 0.18s ease;
+  color: var(--la-green-text);
 }
 
-.lecture-quiz-btn-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(230, 126, 34, 0.3);
-  filter: brightness(1.03);
-}
+/* Results */
 
-.lecture-quiz-btn-secondary {
-  flex: 1;
-  padding: 14px 18px;
-  border: 1.5px solid #d4d7dd;
-  border-radius: 14px;
-  background-color: #ffffff;
-  color: #4a5160;
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease;
-}
-
-.lecture-quiz-btn-secondary:hover {
-  border-color: #b8bcc4;
-  background-color: #f6f7f9;
-}
-
-.lecture-quiz-status {
-  padding: 20px 8px;
+.la-results-hero {
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   text-align: center;
-  font-size: 15px;
-  color: #4a5160;
 }
 
-/* Transcription error banner — matches the extension's orange design system. */
+.la-score-ring {
+  position: relative;
+  width: 124px;
+  height: 124px;
+}
+
+.la-score-ring svg {
+  display: block;
+}
+
+.la-score-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--la-font-display);
+}
+
+.la-score-number {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--la-ink);
+}
+
+.la-score-total {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--la-muted);
+}
+
+.la-results-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 14px;
+  background: var(--la-card);
+  border: 1px solid var(--la-border);
+  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
+}
+
+.la-result-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.la-result-mark {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+}
+
+.la-result-row.is-correct .la-result-mark {
+  background: var(--la-green-tint);
+  color: var(--la-green-text);
+}
+
+.la-result-row.is-incorrect .la-result-mark {
+  background: var(--la-red-tint);
+  color: var(--la-red-text);
+}
+
+.la-result-text {
+  flex: 1;
+  min-width: 0;
+  unicode-bidi: plaintext;
+}
+
+/* ===== Summary ===== */
+
+.la-summary-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.la-summary-meta {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--la-muted);
+}
+
+.la-summary-content {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--la-card);
+  border: 1px solid var(--la-border);
+  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
+  font-size: 14px;
+  line-height: 1.65;
+  unicode-bidi: plaintext;
+}
+
+.la-summary-content h1,
+.la-summary-content h2,
+.la-summary-content h3 {
+  font-family: var(--la-font-display);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--la-ink);
+}
+
+.la-summary-content h1 {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+
+.la-summary-content h2 {
+  font-size: 15.5px;
+  margin: 18px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--la-marker);
+}
+
+.la-summary-content h3 {
+  font-size: 14.5px;
+  margin: 14px 0 6px;
+}
+
+.la-summary-content > :first-child {
+  margin-top: 0;
+}
+
+.la-summary-content p {
+  margin: 0 0 10px;
+}
+
+.la-summary-content ul,
+.la-summary-content ol {
+  margin: 0 0 10px;
+  padding-inline-start: 20px;
+}
+
+.la-summary-content li {
+  margin-bottom: 4px;
+}
+
+.la-summary-content strong {
+  font-weight: 600;
+  background: linear-gradient(transparent 55%, var(--la-marker) 55%);
+}
+
+.la-summary-content .katex-display {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--la-paper);
+  border: 1px dashed var(--la-border-strong);
+  overflow-x: auto;
+}
+
+/* ===== Small screens ===== */
+
+@media (max-width: 480px), (max-height: 560px) {
+  .la-panel {
+    width: calc(100vw - 24px);
+    height: calc(100vh - 24px);
+  }
+}
+
+/* ===== Transcription error banner ===== */
+
 #lecture-capture-error {
   position: fixed;
   bottom: 24px;
@@ -671,8 +1314,8 @@
   gap: 12px;
   background: #ffffff;
   color: #242424;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
-    Arial, sans-serif;
+  font-family: "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
   border: 1px solid #e7e3df;
   border-radius: 12px;
   box-shadow: 0 8px 28px rgba(36, 36, 36, 0.16);
@@ -714,7 +1357,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: #e97616;
+  color: #b25a15;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -745,10 +1388,6 @@
 .lecture-error-close:hover {
   background: #f1efe8;
   color: #242424;
-}
-
-.summary-content {
-  text-align: start;
 }
 
 @keyframes lecture-capture-error-in {
