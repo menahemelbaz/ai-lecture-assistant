@@ -18,6 +18,18 @@ function attachRecordingListeners(video: HTMLVideoElement): void {
 
   Manager.startRecordingOnPlay(video);
   Manager.stopRecordingOnPause(video);
+
+  // Keeps the "Transcribing / Paused" indicators in sync with playback.
+  const updatePlayback = (): void => {
+    if (currentVideo === video) {
+      Controller.setPlaybackState(!video.paused && !video.ended);
+    }
+  };
+
+  video.addEventListener("playing", updatePlayback);
+  video.addEventListener("pause", updatePlayback);
+  video.addEventListener("ended", updatePlayback);
+  updatePlayback();
 }
 
 // Creates the extension controls once after capture is activated or restored.
@@ -35,7 +47,8 @@ function hideExtensionButtons(): void {
   const ids = [
     "wrapper-main-button",
     "lecture-chat-panel",
-    "lecture-quiz-overlay",
+    "lecture-quiz-panel",
+    "lecture-summary-panel",
     "lecture-capture-error",
   ];
 

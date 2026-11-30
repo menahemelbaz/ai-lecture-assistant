@@ -308,7 +308,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     error: "No topic provided",
                 };
             }
-            return await QuizClient.fetchQuestion(transcript, topic);
+            // Accept only a short list of short strings from the content script.
+            const previousQuestions = Array.isArray(msg.previousQuestions)
+                ? msg.previousQuestions
+                    .filter((q) => typeof q === "string")
+                    .slice(-10)
+                    .map((q) => q.slice(0, 500))
+                : [];
+            return await QuizClient.fetchQuestion(transcript, topic, previousQuestions);
         }
         if (msg && msg.type === "GENERATE_SUMMARY") {
             const requesterTabId = sender.tab?.id;
