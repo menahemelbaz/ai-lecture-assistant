@@ -393,6 +393,13 @@ function setSummaryExportEnabled(enabled) {
         exportButton.disabled = !enabled;
     }
 }
+// Moves punctuation that directly follows display math ("$$...$$.") inside
+// the math, so it is not left alone on its own line after the block.
+function attachPunctuationToDisplayMath(text) {
+    return text
+        .replace(/\$\$([^$]+?)\$\$[ \t]*([.,;:])/g, (_m, expr, punct) => `$$${expr.trimEnd()}${punct}$$`)
+        .replace(/\\\[((?:(?!\\\])[\s\S])+?)\\\][ \t]*([.,;:])/g, (_m, expr, punct) => `\\[${expr.trimEnd()}${punct}\\]`);
+}
 window.Controller = {
     // ---------- Panels & status ----------
     setPlaybackState(playing) {
@@ -1065,7 +1072,7 @@ window.Controller = {
         // Split on all four delimiter styles, keeping the delimiters so each
         // segment can be classified. [\s\S] matches across newlines for display math.
         const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
-        const segments = raw.split(pattern);
+        const segments = attachPunctuationToDisplayMath(raw).split(pattern);
         // Display math renders as its own block, so the blank lines the model
         // writes around it would show up as extra empty space.
         const isDisplaySegment = (value) => !!value &&
@@ -1151,7 +1158,7 @@ window.Controller = {
             .replace(/&#039;/g, "'")
             .replace(/&amp;/g, "&");
         const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
-        return html.replace(pattern, (match) => {
+        return attachPunctuationToDisplayMath(html).replace(pattern, (match) => {
             let expression = null;
             let isDisplay = false;
             if (match.startsWith("$$") && match.endsWith("$$")) {
