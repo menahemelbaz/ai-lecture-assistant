@@ -12,26 +12,17 @@ The extension provides tools for generating printable lecture summaries, asking 
 
 All AI features run directly against the user's personal OpenAI API key from within the extension — the project no longer requires a backend server.
 
-<p align="center">
-  <img src="assets/hero.png" alt="AI Lecture Assistant chat panel next to a lecture" width="100%">
-</p>
-
 ## Features
 
-* Lecture summary shown in a side panel, with export to PDF
-* AI chat based on the active lecture transcript, with math rendering
-* Topic-based practice sets of 5 questions, with explanations and a final score
-* Side panels that support Hebrew and English text in the same conversation
+* Printable lecture summary generation
+* AI chat based on the active lecture transcript
+* Topic-based practice questions with feedback and explanations
 
 ## Configuration
 
 The extension settings page allows users to add, update, or remove their personal OpenAI API key. The key is stored locally in Chrome extension storage and is used only for direct requests to OpenAI. On first install, the settings page opens automatically so the user can add their key before using the extension.
 
 <img src="assets/api-key-settings.png" alt="OpenAI API Key Settings" width="800">
-
-## How It Works
-
-<img src="assets/how-it-works.png" alt="Click the floating button, then pick summary, chat or practice" width="100%">
 
 ## Screenshots
 
@@ -49,21 +40,21 @@ The extension provides quick access to lecture summaries, lecture-based AI chat,
 
 ### Summary Generation
 
-The extension generates an organized study sheet in a side panel. It can be regenerated, exported to PDF, or used as a starting point for practice.
+The extension generates a formatted lecture summary that can be printed or saved as a PDF.
 
-<img src="assets/summary-process.png" alt="Lecture Summary panel" width="380">
+<img src="assets/summary-process.png" alt="Summary Generation" width="700">
 
 ### Lecture-Based AI Chat
 
 The chat interface allows students to ask questions based on the accumulated transcript of the active lecture.
 
-<img src="assets/chat-panel.png" alt="Lecture-Based AI Chat" width="380">
+<img src="assets/chat-panel.png" alt="Lecture-Based AI Chat" width="700">
 
 ### Practice Questions
 
-The practice interface builds sets of 5 questions from a lecture topic, gives immediate feedback with explanations, and ends with a score and a list of the questions to review.
+The practice interface generates questions from lecture topics and provides immediate feedback with explanations.
 
-<img src="assets/practice-questions.png" alt="Practice question and results" width="720">
+<img src="assets/practice-questions.png" alt="Lecture Practice Questions" width="700">
 
 ## Tech Stack
 
