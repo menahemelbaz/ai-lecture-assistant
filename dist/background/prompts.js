@@ -95,7 +95,7 @@ ${transcript}
     ];
 }
 // Ported from quizService.generateQuizQuestion.
-export function buildQuizQuestionMessages(topic, transcript) {
+export function buildQuizQuestionMessages(topic, transcript, previousQuestions = []) {
     const systemPrompt = `
 You are a quiz generator for a student practicing a recorded lecture. You are
 given the lecture transcript and a specific topic to quiz on.
@@ -128,9 +128,16 @@ this shape:
   ]
 }
 `;
+    // Earlier questions in the same practice set, so the model asks something new.
+    const previousBlock = previousQuestions.length
+        ? `Questions already asked in this practice set (ask about something different; do not repeat or rephrase them):
+${previousQuestions.map((q) => `- ${q}`).join("\n")}
+
+`
+        : "";
     const userPrompt = `Topic to quiz on: ${topic}
 
-Lecture transcript:
+${previousBlock}Lecture transcript:
 <<<TRANSCRIPT>>>
 ${transcript}
 <<<END TRANSCRIPT>>>`;

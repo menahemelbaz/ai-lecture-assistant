@@ -102,7 +102,8 @@ async function fetchTopics(transcript: string): Promise<QuizTopicsResponse> {
 
 async function fetchQuestion(
     transcript: string,
-    topic: string
+    topic: string,
+    previousQuestions: string[] = []
 ): Promise<QuizQuestionResponse> {
     const cleaned = transcript.trim();
     const cleanedTopic = topic.trim();
@@ -117,7 +118,11 @@ async function fetchQuestion(
 
     const result = await OpenAiClient.createChatCompletion({
         model: MODEL,
-        messages: buildQuizQuestionMessages(cleanedTopic, cleaned),
+        messages: buildQuizQuestionMessages(
+            cleanedTopic,
+            cleaned,
+            previousQuestions
+        ),
         temperature: 0.6,
         max_tokens: 800,
         response_format: { type: "json_object" },

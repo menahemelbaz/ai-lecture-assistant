@@ -1,15 +1,13 @@
 // Global type declarations for objects shared across content-script files.
 
 interface Window {
+  Icons: {
+    svg(name: string, size?: number): string;
+  };
+
   Buttons: {
-    addIconsLink(): void;
-    createButton(
-      iconClass: string,
-      iconSize: string,
-      className: string,
-      id?: string,
-      title?: string
-    ): HTMLButtonElement;
+    addFontsLink(): void;
+    createButton(iconName: string, id: string, label: string): HTMLButtonElement;
     createButtons(): void;
     createMainButton(): HTMLButtonElement;
     toggleSecondaryButtons(): void;
@@ -17,33 +15,40 @@ interface Window {
   };
 
   Controller: {
+    setPlaybackState(playing: boolean): void;
+    syncPlaybackState(): void;
+    repositionPanelsNearMainButton(): void;
+    keepPanelsInsideViewport(): void;
     createChat(): HTMLDivElement;
     restoreChatHistory(): void;
     clearChatMessages(): void;
     toggleChatPanel(): void;
-    positionChatPanel(panel: HTMLDivElement): void;
-    repositionChatPanelNearMainButton(): void;
-    keepChatPanelInsideViewport(): void;
+    addChatMessage(
+      text: string,
+      sender: "user" | "assistant"
+    ): HTMLDivElement | null;
+    sendChatMessage(): void;
     createQuizPanel(): HTMLDivElement;
     toggleQuizPanel(): void;
+    openQuizPanel(): void;
     setQuizStatus(text: string): void;
     loadQuizTopics(): void;
     renderQuizTopics(topics: string[]): void;
-    loadQuizQuestion(topic: string): void;
+    startQuizSet(topic: string): void;
+    loadNextQuizQuestion(): Promise<void>;
     renderQuizQuestion(question: string, options: QuizOption[]): void;
     revealQuizAnswer(
       optionButtons: HTMLButtonElement[],
       options: QuizOption[],
       chosen: QuizOption
     ): void;
+    renderQuizResults(): void;
+    createSummaryPanel(): HTMLDivElement;
+    toggleSummaryPanel(): void;
+    generateSummary(): void;
+    renderSummary(html: string): void;
     renderMathInto(target: HTMLElement, raw: string): void;
     renderMathInHtml(html: string): string;
-    addChatMessage(
-      text: string,
-      sender: "user" | "assistant"
-    ): HTMLDivElement | null;
-    sendChatMessage(): void;
-    textSummary(summaryButton: HTMLButtonElement): Promise<void>;
     printSummaryHtml(html: string): Promise<void>;
     onClick(): void;
   };
@@ -63,6 +68,7 @@ interface Window {
   };
 }
 
+declare var Icons: Window["Icons"];
 declare var Buttons: Window["Buttons"];
 declare var Controller: Window["Controller"];
 declare var Manager: Window["Manager"];

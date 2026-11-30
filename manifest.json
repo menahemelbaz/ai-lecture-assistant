@@ -41,6 +41,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "dist/content/icons.js",
         "dist/content/buttons.js",
         "dist/content/controller.js",
         "dist/content/manager.js",
