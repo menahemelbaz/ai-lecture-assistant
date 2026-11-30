@@ -1523,9 +1523,32 @@ window.Controller = {
 
     const segments = raw.split(pattern);
 
-    for (const segment of segments) {
+    // Display math renders as its own block, so the blank lines the model
+    // writes around it would show up as extra empty space.
+    const isDisplaySegment = (value: string | undefined): boolean =>
+      !!value &&
+      ((value.startsWith("$$") && value.endsWith("$$")) ||
+        (value.startsWith("\\[") && value.endsWith("\\]")));
+
+    for (let i = 0; i < segments.length; i += 1) {
+      let segment = segments[i];
+
       if (!segment) {
         continue;
+      }
+
+      if (!isDisplaySegment(segment)) {
+        if (isDisplaySegment(segments[i - 1])) {
+          segment = segment.replace(/^\s*\n/, "");
+        }
+
+        if (isDisplaySegment(segments[i + 1])) {
+          segment = segment.replace(/\n\s*$/, "");
+        }
+
+        if (!segment) {
+          continue;
+        }
       }
 
       let expression: string | null = null;
