@@ -559,6 +559,14 @@ function setSummaryExportEnabled(enabled: boolean): void {
   }
 }
 
+// Moves punctuation that directly follows display math ("$$...$$.") inside
+// the math, so it is not left alone on its own line after the block.
+function attachPunctuationToDisplayMath(text: string): string {
+  return text
+    .replace(/\$\$([^$]+?)\$\$[ \t]*([.,;:])/g, (_m, expr: string, punct: string) => `$$${expr.trimEnd()}${punct}$$`)
+    .replace(/\\\[((?:(?!\\\])[\s\S])+?)\\\][ \t]*([.,;:])/g, (_m, expr: string, punct: string) => `\\[${expr.trimEnd()}${punct}\\]`);
+}
+
 // KaTeX is loaded as a content-script global before this file runs.
 declare const katex: {
   renderToString(input: string, options?: Record<string, unknown>): string;
@@ -1521,7 +1529,7 @@ window.Controller = {
     const pattern =
       /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
 
-    const segments = raw.split(pattern);
+    const segments = attachPunctuationToDisplayMath(raw).split(pattern);
 
     // Display math renders as its own block, so the blank lines the model
     // writes around it would show up as extra empty space.
@@ -1622,7 +1630,7 @@ window.Controller = {
     const pattern =
       /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
 
-    return html.replace(pattern, (match) => {
+    return attachPunctuationToDisplayMath(html).replace(pattern, (match) => {
       let expression: string | null = null;
       let isDisplay = false;
 

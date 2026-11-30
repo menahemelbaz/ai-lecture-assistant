@@ -150,17 +150,35 @@ this shape:
 }
 `;
 
+  // Each question in a practice set targets a different kind of understanding,
+  // so a set doesn't end up asking the same thing in different words.
+  const QUESTION_ANGLES = [
+    "the core idea or definition: what it means and why it matters",
+    "a concrete calculation or worked example, using values or a function the lecture did not use",
+    "applying the idea to a new situation or combining it with another idea from the lecture",
+    "a common mistake or misconception: which statement or step is wrong",
+    "an edge case, limitation or special condition of the idea",
+  ];
+  const angle = QUESTION_ANGLES[previousQuestions.length % QUESTION_ANGLES.length];
+
   // Earlier questions in the same practice set, so the model asks something new.
   const previousBlock = previousQuestions.length
-    ? `Questions already asked in this practice set (ask about something different; do not repeat or rephrase them):
+    ? `Questions already asked in this practice set:
 ${previousQuestions.map((q) => `- ${q}`).join("\n")}
+
+The new question must test something DIFFERENT from all of the above: not the
+same fact in other words, and not the same function, numbers or example.
 
 `
     : "";
 
+  const angleBlock = `Focus of this question: ${angle}.
+
+`;
+
   const userPrompt = `Topic to quiz on: ${topic}
 
-${previousBlock}Lecture transcript:
+${angleBlock}${previousBlock}Lecture transcript:
 <<<TRANSCRIPT>>>
 ${transcript}
 <<<END TRANSCRIPT>>>`;

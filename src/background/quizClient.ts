@@ -123,7 +123,7 @@ async function fetchQuestion(
             cleaned,
             previousQuestions
         ),
-        temperature: 0.6,
+        temperature: 0.7,
         max_tokens: 800,
         response_format: { type: "json_object" },
     });
