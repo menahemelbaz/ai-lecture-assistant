@@ -123,16 +123,16 @@ function createSidePanel(id, title) {
     panel.id = id;
     panel.className = "la-panel";
     panel.setAttribute("role", "dialog");
+    // Shown in the browser's top layer so page elements can never cover it.
+    // "manual" keeps it open until the user closes it.
+    panel.setAttribute("popover", "manual");
     panel.setAttribute("aria-label", title);
     panel.innerHTML = `
     <div class="la-panel-header">
-      <div class="la-panel-logo"><img alt="" draggable="false" /></div>
-      <div class="la-panel-heading">
-        <div class="la-panel-title"></div>
-        <div class="la-status" aria-live="polite">
-          <span class="la-status-dot"></span>
-          <span class="la-status-text"></span>
-        </div>
+      <div class="la-panel-title"></div>
+      <div class="la-status" aria-live="polite">
+        <span class="la-status-dot"></span>
+        <span class="la-status-text"></span>
       </div>
       <button type="button" class="la-icon-button la-panel-close" aria-label="Close" title="Close">
         ${Icons.svg("close", 18)}
@@ -141,10 +141,6 @@ function createSidePanel(id, title) {
     <div class="la-panel-body"></div>
     <div class="la-panel-footer"></div>
   `;
-    const logo = panel.querySelector(".la-panel-logo img");
-    if (logo) {
-        logo.src = getLogoUrl();
-    }
     const titleElement = panel.querySelector(".la-panel-title");
     if (titleElement) {
         titleElement.textContent = title;
@@ -152,7 +148,7 @@ function createSidePanel(id, title) {
     panel
         .querySelector(".la-panel-close")
         ?.addEventListener("click", () => {
-        panel.style.display = "none";
+        hidePanel(panel);
     });
     document.body.appendChild(panel);
     setupPanelDrag(panel);
@@ -169,10 +165,14 @@ function showPanel(panel) {
     for (const id of PANEL_IDS) {
         const other = getPanel(id);
         if (other && other !== panel) {
-            other.style.display = "none";
+            hidePanel(other);
         }
     }
     panel.style.display = "flex";
+    // The top layer sits above every page element, whatever its z-index.
+    if (typeof panel.showPopover === "function" && !panel.matches(":popover-open")) {
+        panel.showPopover();
+    }
     if (panel.dataset.userPositioned === "true") {
         const rect = panel.getBoundingClientRect();
         placePanel(panel, rect.left, rect.top);
@@ -181,10 +181,16 @@ function showPanel(panel) {
         positionPanelBesideMainButton(panel);
     }
 }
+function hidePanel(panel) {
+    if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) {
+        panel.hidePopover();
+    }
+    panel.style.display = "none";
+}
 // Toggles a panel and reports whether it is now open.
 function togglePanel(panel) {
     if (isPanelOpen(panel)) {
-        panel.style.display = "none";
+        hidePanel(panel);
         return false;
     }
     showPanel(panel);
