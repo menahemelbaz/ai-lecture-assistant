@@ -7,7 +7,6 @@
   --la-gradient: linear-gradient(135deg, #e5933c 0%, #cc6e21 100%);
   --la-gradient-dark: linear-gradient(135deg, #cc6e21 0%, #a9561a 100%);
   --la-paper: #fbf8f3;
-  --la-dots: #e6dacb;
   --la-card: #ffffff;
   --la-border: #ede2d5;
   --la-border-strong: #e2d4c4;
@@ -220,6 +219,9 @@
   font-weight: 400;
   line-height: 1.5;
   letter-spacing: normal;
+  /* The UI is English: don't inherit RTL from Hebrew host pages. Text from
+     the user or the model sets its own direction with dir="auto". */
+  direction: ltr;
   text-align: left;
   text-transform: none;
   box-shadow:
@@ -402,8 +404,6 @@
   display: flex;
   flex-direction: column;
   background-color: var(--la-paper);
-  background-image: radial-gradient(var(--la-dots) 1px, transparent 1px);
-  background-size: 16px 16px;
 }
 
 .la-panel-footer {
