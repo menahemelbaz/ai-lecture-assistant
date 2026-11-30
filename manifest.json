@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "AI Lecture Assistant",
-  "version": "1.0",
+  "version": "1.2.0",
   "description": "AI study assistant for recorded lectures",
   "options_ui": {
     "page": "dist/options/options.html",
