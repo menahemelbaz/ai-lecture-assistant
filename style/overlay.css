@@ -203,9 +203,13 @@
   position: fixed;
   right: 120px;
   bottom: 32px;
-  z-index: 2147483646;
+  z-index: 2147483647;
   display: none;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: none;
+  inset: auto;
   width: 400px;
   height: 640px;
   max-width: calc(100vw - 24px);
@@ -222,7 +226,8 @@
   /* The UI is English: don't inherit RTL from Hebrew host pages. Text from
      the user or the model sets its own direction with dir="auto". */
   direction: ltr;
-  text-align: left;
+  /* "start" lets every element with dir="auto" align to its own language. */
+  text-align: start;
   text-transform: none;
   box-shadow:
     0 24px 60px rgba(60, 30, 5, 0.22),
@@ -295,72 +300,51 @@
 
 .la-panel-header {
   flex-shrink: 0;
-  height: 68px;
-  padding: 0 12px 0 16px;
+  height: 60px;
+  padding: 0 10px 0 20px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  background: var(--la-gradient);
+  gap: 10px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 255, 255, 0.18) 0%, transparent 55%),
+    linear-gradient(135deg, #d97a2b 0%, #bf5f1a 60%, #a9521a 100%);
   color: #ffffff;
   cursor: grab;
   touch-action: none;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.08);
 }
 
 .la-panel.is-dragging .la-panel-header {
   cursor: grabbing;
 }
 
-.la-panel-logo {
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(120, 60, 10, 0.25);
-}
-
-.la-panel-logo img {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-  pointer-events: none;
-}
-
-.la-panel-heading {
+.la-panel-title {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-}
-
-.la-panel-title {
   font-family: var(--la-font-display);
   font-size: 19px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
 }
 
 .la-status {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
   border-radius: 999px;
-  background: rgba(70, 30, 0, 0.28);
+  background: rgba(60, 25, 0, 0.26);
   color: #ffffff;
   font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .la-status-dot {
@@ -368,14 +352,41 @@
   height: 7px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3);
+  animation: la-live 1.8s ease-in-out infinite;
 }
 
 .la-status.is-paused .la-status-dot {
   background: transparent;
   border: 1.5px solid #ffffff;
-  box-shadow: none;
+  animation: none;
 }
+
+@keyframes la-live {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); }
+}
+
+/* Header variants (preview only). */
+.la-panel.la-header-light .la-panel-header {
+  height: 60px;
+  background: #ffffff;
+  color: var(--la-ink);
+  border-top: 3px solid #d9761f;
+  box-shadow: inset 0 -1px 0 var(--la-border);
+}
+.la-panel.la-header-light .la-panel-title { color: var(--la-ink); }
+.la-panel.la-header-light .la-status { background: var(--la-tint); color: var(--la-accent-text); }
+.la-panel.la-header-light .la-status-dot { background: var(--la-accent); animation: none; }
+.la-panel.la-header-light .la-status.is-paused .la-status-dot { background: transparent; border-color: var(--la-accent-text); }
+.la-panel.la-header-light .la-icon-button { color: var(--la-muted); }
+.la-panel.la-header-light .la-icon-button:hover { background: #f6efe6; color: var(--la-ink); }
+
+.la-panel.la-header-compact .la-panel-header {
+  height: 48px;
+  padding-left: 16px;
+}
+.la-panel.la-header-compact .la-panel-title { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+.la-panel.la-header-compact .la-status { height: 22px; padding: 0 8px; font-size: 11.5px; }
 
 .la-icon-button {
   width: 34px;
@@ -738,6 +749,12 @@
 
 .lecture-chat-message.is-error .la-answer-content {
   color: var(--la-red-text);
+}
+
+/* Math always reads left-to-right, even inside Hebrew text. */
+.la-panel .katex {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .la-panel .la-strong {
