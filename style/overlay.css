@@ -414,6 +414,41 @@
   padding: 12px 16px 14px;
 }
 
+/* Scrollbars stay hidden until the pointer is over the scrolling area. */
+.la-chat-messages,
+.la-quiz-body,
+.la-summary-body {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.2s ease;
+}
+
+.la-chat-messages:hover,
+.la-quiz-body:hover,
+.la-summary-body:hover {
+  scrollbar-color: rgba(107, 98, 90, 0.35) transparent;
+}
+
+/* Fallback for Chrome versions without scrollbar-color support. */
+.la-chat-messages::-webkit-scrollbar,
+.la-quiz-body::-webkit-scrollbar,
+.la-summary-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.la-chat-messages::-webkit-scrollbar-thumb,
+.la-quiz-body::-webkit-scrollbar-thumb,
+.la-summary-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+
+.la-chat-messages:hover::-webkit-scrollbar-thumb,
+.la-quiz-body:hover::-webkit-scrollbar-thumb,
+.la-summary-body:hover::-webkit-scrollbar-thumb {
+  background: rgba(107, 98, 90, 0.35);
+}
+
 /* ===== Shared pieces ===== */
 
 .la-marker {
