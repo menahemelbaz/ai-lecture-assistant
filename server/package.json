@@ -1,0 +1,25 @@
+{
+  "name": "ai-lecture-assistant-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend for the AI Lecture Assistant extension: proxies transcription, chat, summary and quiz requests to OpenAI.",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc",
+    "start": "node dist/src/index.js",
+    "dev": "npm run build && node --env-file=.env dist/src/index.js",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\""
+  },
+  "dependencies": {
+    "fastify": "^5.12.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}

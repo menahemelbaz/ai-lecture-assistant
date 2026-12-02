@@ -2,11 +2,30 @@
 
 ## Project overview
 
-This repository contains a client-only Chrome extension.
+This repository contains a Chrome extension and, under `server/`, the backend
+it is migrating to.
 
-The browser extension is located mainly under `src/`. There is no backend
-server: all AI features call the OpenAI API directly using the user's personal
-API key, which is stored in Chrome extension storage.
+The browser extension is located mainly under `src/`. In the released version,
+all AI features call the OpenAI API directly using the user's personal API key,
+which is stored in Chrome extension storage.
+
+Migration in progress: the server in `server/` will proxy every AI request with
+the owner's OpenAI key, users will sign in with Google, and the API-key option
+will be removed from the extension. Until the extension is switched over, the
+rules below about the user's API key still apply to `src/`.
+
+## Server (`server/`)
+
+- Node.js 22 + TypeScript + Fastify; its own `package.json`, `tsconfig.json`
+  and `node_modules`, independent of the extension build. See `server/README.md`.
+- The server exposes feature endpoints (transcribe, ask, summary, quiz topics,
+  quiz question), never a generic OpenAI proxy. Prompts (`server/src/prompts.ts`)
+  and model names live on the server; clients must not be able to choose them.
+- All cost limits live in `server/src/config.ts`. Every new endpoint or field
+  needs a size limit, checked before any OpenAI call.
+- Never log request bodies, transcripts, audio or auth headers.
+- The server stores no audio or transcripts.
+- Run `npm test` in `server/` after server changes.
 
 ## Browser extension structure
 
