@@ -1,0 +1,89 @@
+// Builds the Fastify app. Kept separate from index.ts so tests can create an
+// app with fake AI providers and call it in-process (app.inject).
+
+import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import type { AiProviders } from "./ai.js";
+import type { ServerConfig } from "./config.js";
+import { createDevAuthHook } from "./auth.js";
+import { sendError } from "./errors.js";
+import { chatFeatureRoutes } from "./routes/chatFeatures.js";
+import { transcribeRoutes } from "./routes/transcribe.js";
+
+export interface BuildAppOptions {
+    config: ServerConfig;
+    ai: AiProviders;
+    logger?: boolean;
+}
+
+export function buildApp({ config, ai, logger = true }: BuildAppOptions): FastifyInstance {
+    const app = Fastify({
+        // Request logs carry method, URL and status only: never headers or
+        // bodies, so tokens and transcripts stay out of the logs.
+        logger: logger ? { level: "info" } : false,
+        bodyLimit: config.limits.maxJsonBodyBytes,
+        // The hosting platform terminates TLS in front of the app.
+        trustProxy: true,
+        // Reject unknown body fields instead of silently dropping them, so a
+        // client can't believe it chose a model or prompt.
+        ajv: { customOptions: { removeAdditional: false } },
+    });
+
+    // Audio chunks arrive as a raw WAV body (no multipart needed).
+    app.addContentTypeParser(
+        "audio/wav",
+        { parseAs: "buffer" },
+        (_request, body, done) => done(null, body)
+    );
+
+    app.setErrorHandler((error: FastifyError, request, reply) => {
+        if (error.validation) {
+            // A field over its size limit gets its own kind, so the extension
+            // can tell the user the lecture is too long rather than "bad request".
+            const tooLarge = error.validation.some(
+                (v) => v.keyword === "maxLength" || v.keyword === "maxItems"
+            );
+
+            return tooLarge
+                ? sendError(reply, 413, "too_large", "The request is larger than allowed.")
+                : sendError(reply, 400, "invalid_request", error.message);
+        }
+
+        if (error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+            return sendError(reply, 413, "too_large", "The request is larger than allowed.");
+        }
+
+        if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+            return sendError(reply, error.statusCode, "invalid_request", error.message);
+        }
+
+        request.log.error({ err: error }, "unhandled_error");
+        return sendError(reply, 500, "internal", "Internal server error.");
+    });
+
+    app.setNotFoundHandler((_request, reply) =>
+        sendError(reply, 404, "not_found", "Not found.")
+    );
+
+    // Public endpoints.
+    app.get("/health", async () => ({ ok: true }));
+
+    // Limits the extension needs to know in advance (e.g. to send only the
+    // most recent part of a lecture longer than the transcript limit).
+    app.get("/v1/config", async () => ({
+        ok: true,
+        limits: {
+            maxTranscriptChars: config.limits.maxTranscriptChars,
+            maxQuestionChars: config.limits.maxQuestionChars,
+            maxAudioSeconds: config.limits.maxAudioSeconds,
+        },
+    }));
+
+    // Everything else under /v1 requires sign-in.
+    app.register(async (secured) => {
+        secured.addHook("onRequest", createDevAuthHook(config.devAuthToken));
+        await secured.register(transcribeRoutes, { config, ai });
+        await secured.register(chatFeatureRoutes, { config, ai });
+    });
+
+    return app;
+}
