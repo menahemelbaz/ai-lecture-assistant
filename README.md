@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="AI Lecture Assistant Logo" width="180">
+  <img src="images/logo.png" alt="AI Lecture Assistant Logo" width="180">
 </p>
 
 # AI Lecture Assistant
