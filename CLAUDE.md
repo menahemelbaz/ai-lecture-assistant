@@ -14,6 +14,20 @@ the owner's OpenAI key, users will sign in with Google, and the API-key option
 will be removed from the extension. Until the extension is switched over, the
 rules below about the user's API key still apply to `src/`.
 
+## Working with the owner
+
+- Talk to the owner in Hebrew. Code, comments and docs stay in English.
+- Do not run `git commit`, `git push`, or any command that changes git history
+  or branches. The owner does all git operations himself. Explain each
+  terminal command you suggest in a sentence.
+- Never read, print, copy or search `.env` files (including `server/.env`) or
+  any file holding keys or tokens. The server loads `.env` itself
+  (`node --env-file=.env`); there is no reason to open it. If a value from it
+  is needed, ask the owner to check it.
+- Before work on the server or on the extension's AI clients, read
+  `docs/server-plan.md` (decisions, quotas, deadlines, step plan). When a
+  decision changes or a step is finished, update that file.
+
 ## Server (`server/`)
 
 - Node.js 22 + TypeScript + Fastify; its own `package.json`, `tsconfig.json`
@@ -21,6 +35,7 @@ rules below about the user's API key still apply to `src/`.
 - The server exposes feature endpoints (transcribe, ask, summary, quiz topics,
   quiz question), never a generic OpenAI proxy. Prompts (`server/src/prompts.ts`)
   and model names live on the server; clients must not be able to choose them.
+- The migration plan, decisions and step status are in `docs/server-plan.md`.
 - All cost limits live in `server/src/config.ts`. Every new endpoint or field
   needs a size limit, checked before any OpenAI call.
 - Never log request bodies, transcripts, audio or auth headers.
