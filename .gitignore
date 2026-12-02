@@ -15,3 +15,6 @@ server/generated-pdfs/*
 # Uploaded audio chunks
 uploads/
 server/uploads/
+
+# Server build output (the server builds on the host; only the extension's dist/ is committed)
+server/dist/
