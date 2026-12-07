@@ -101,7 +101,7 @@ rate limiting per user/IP (step 2 or 5).
 | # | Step | Status |
 |---|---|---|
 | 1 | Server skeleton: endpoints, prompts, new models, limits, tests | ✅ done (Dec 2) — not yet run against the real OpenAI API |
-| 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, checklist in `server/README.md`) | **next** |
+| 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, checklist in `server/README.md`) | **in progress** |
 | 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | todo |
 | 3 | Google sign-in: `identity` permission + OAuth client (Chrome extension type), server verifies Google tokens, replaces `DEV_AUTH_TOKEN` | todo |
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy | todo |
@@ -110,16 +110,41 @@ rate limiting per user/IP (step 2 or 5).
 
 ### Step 1b checklist (first real run)
 
-- [ ] `gpt-6-luna` accepts `reasoning_effort` + `max_completion_tokens` on Chat
+- [x] `gpt-6-luna` accepts `reasoning_effort` + `max_completion_tokens` on Chat
       Completions (no 400). If not, adjust `server/src/openai.ts`.
-- [ ] `gpt-transcribe` returns Hebrew text for a 5 s chunk.
-- [ ] `ai_usage` log lines: tokens per hour of Hebrew transcript (calibrate
+- [x] `gpt-transcribe` returns Hebrew text for a 5 s chunk.
+- [x] `ai_usage` log lines: tokens per hour of Hebrew transcript (calibrate
       `MAX_TRANSCRIPT_CHARS` and the cost model); `cachedPromptTokens` > 0 on
       repeated questions.
 - [ ] OpenAI usage dashboard: is a 5 s chunk billed as 5 s or rounded up? If
       rounded, lengthen the extension's chunks (`BUFFER_DURATION_SECONDS` in
       `src/offscreen/audioCaptureController.ts`; Whisper-style models also
       prefer longer windows, up to ~30 s).
+
+#### Results
+
+- **2026-12-04 (English):** all endpoints HTTP 200, no code changes, request
+  parameters accepted. ~3.7 chars/token. `cachedPromptTokens` 0 because every
+  prompt was under 1024 tokens.
+- **2026-12-07 (Hebrew, 6:56 min recording, 14 × 30 s chunks, 3,700 chars):**
+  all calls HTTP 200, no `ai_error`, no code changes.
+  - Latency: transcribe 30 s chunk 1.2–3.4 s, 5 s chunk ~0.85 s; ask 1.6–2.4 s;
+    summary 5.7–7.7 s; quiz topics 1.3–1.4 s; quiz question 2.8–3.6 s.
+  - Hebrew transcription is good (math terms and notation correct). Errors are
+    minor: occasional misspellings (e.g. "לסרטט", "שקופל") and garbled words or
+    repeated words at 30 s chunk boundaries.
+  - Hebrew ≈ **2.6 chars/token** (ask prompt 1,794 tokens with the 3,700-char
+    transcript vs 391 with a 50-char one). At this lecture's pace
+    (~32,000 chars/hour) that is **~12,300 prompt tokens per lecture hour**.
+    `MAX_TRANSCRIPT_CHARS` = 200,000 is therefore ~6 h at this pace (the config
+    comment says ~4 h); a faster speaker means fewer hours.
+  - Caching works: on the repeated run `cachedPromptTokens` was 1,791 / 1,841 /
+    1,633 of 1,794 / 1,844 / 1,636 (ask / summary / quiz topics). Quiz questions
+    were cached only when the whole prompt was identical (same topic: 1,895 of
+    1,898); with a different topic it was 0 in two tries, although the ~1,850
+    token prefix up to the topic is identical.
+  - Ask, summary, quiz topics and quiz questions all answered in Hebrew.
+  - Still pending: the 5 s billing check in the OpenAI usage dashboard (owner).
 
 ### Step 2 design notes
 
