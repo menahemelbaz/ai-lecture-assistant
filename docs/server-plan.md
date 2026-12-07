@@ -88,21 +88,23 @@ used every day. The $50 ceiling covers roughly 15 active free users.
 ## Abuse protection (cost control)
 
 Implemented in step 1 (`server/src/config.ts`, `server/src/app.ts`):
-JSON and audio bodies ≤ 1 MB; transcript ≤ 200,000 characters (~4 hours,
-calibrate with real data); limits on every other field; unknown fields
+JSON and audio bodies ≤ 1 MB; transcript ≤ 200,000 characters (~6 hours of
+Hebrew at a slow pace, measured in step 1b); limits on every other field; unknown fields
 rejected; model, prompt, reasoning effort and output-token limit fixed per
 endpoint; audio duration measured on the server; audio chunks ≤ 30 s.
 
-To add: per-user daily quotas, the monthly free-tier ceiling (step 2), request
-rate limiting per user/IP (step 2 or 5).
+Implemented in step 2: per-user daily quotas and the monthly free-tier
+ceiling (see "Step 2: what was built").
+
+To add: request rate limiting per user/IP (step 5).
 
 ## Step plan
 
 | # | Step | Status |
 |---|---|---|
 | 1 | Server skeleton: endpoints, prompts, new models, limits, tests | ✅ done (Dec 2) — not yet run against the real OpenAI API |
-| 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, checklist in `server/README.md`) | **in progress** |
-| 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | todo |
+| 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, results below) | ✅ done (Dec 7) |
+| 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | code done, deploy pending |
 | 3 | Google sign-in: `identity` permission + OAuth client (Chrome extension type), server verifies Google tokens, replaces `DEV_AUTH_TOKEN` | todo |
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy | todo |
 | 5 | Privacy policy + store disclosures, version bump, store submission (by Jan 1) | todo |
@@ -116,7 +118,7 @@ rate limiting per user/IP (step 2 or 5).
 - [x] `ai_usage` log lines: tokens per hour of Hebrew transcript (calibrate
       `MAX_TRANSCRIPT_CHARS` and the cost model); `cachedPromptTokens` > 0 on
       repeated questions.
-- [ ] OpenAI usage dashboard: is a 5 s chunk billed as 5 s or rounded up? If
+- [x] OpenAI usage dashboard: is a 5 s chunk billed as 5 s or rounded up? If
       rounded, lengthen the extension's chunks (`BUFFER_DURATION_SECONDS` in
       `src/offscreen/audioCaptureController.ts`; Whisper-style models also
       prefer longer windows, up to ~30 s).
@@ -144,24 +146,65 @@ rate limiting per user/IP (step 2 or 5).
     1,898); with a different topic it was 0 in two tries, although the ~1,850
     token prefix up to the topic is identical.
   - Ask, summary, quiz topics and quiz questions all answered in Hebrew.
-  - Still pending: the 5 s billing check in the OpenAI usage dashboard (owner).
+- **2026-12-07 dashboard:** day spend $0.04 vs ≈$0.036 expected if billed per
+  second and ≈$0.076 if every request were rounded up to a minute, so billing
+  is per second with no rounding. The extension should still move to ~30 s
+  chunks in step 4 (fewer chunk-edge transcription errors).
 
-### Step 2 design notes
+### Step 2: what was built
 
-- Tables: `users` (id, google_sub unique, email, created_at, plan),
-  `daily_usage` (user_id, day in Israel time, audio_seconds, ai_actions,
-  est_cost_usd), `monthly_spend` (month, free_tier_cost_usd).
-- Check quota before calling OpenAI; record usage after a successful call.
-  Make the check-and-increment atomic (single SQL statement / transaction) so
-  parallel requests can't overshoot.
-- Quiz set = one action: charge the action on `/v1/quiz/topics`, then allow up
-  to 5 `/v1/quiz/question` calls for that set without charging (e.g. return a
-  short-lived set id from topics and require it on questions).
-- Estimated cost per request from the logged usage: audio seconds × price, and
-  tokens × price (cached input at the cached rate). Prices in config.
-- Until step 3, the dev token maps to one test user.
-- New error kinds for the extension: `quota_exceeded` (with reset time) and
-  `free_tier_paused`.
+- **Database:** Postgres via `pg` (no ORM). Plain SQL migrations in
+  `server/migrations/NNN_name.sql`, applied at startup by
+  `server/src/db/migrate.ts` (`schema_migrations` table, one transaction per
+  file, `pg_advisory_lock` against parallel instances). `DATABASE_URL`
+  required; `DATABASE_SSL` optional (off; `true` / `no-verify`).
+- **Tables:** `users` (id uuid, google_sub unique, email null, plan default
+  'free', created_at); `daily_usage` (PK user_id + day, day = Israel date,
+  audio_seconds numeric(12,3), ai_actions int, est_cost_usd numeric(14,8));
+  `monthly_spend` (month = 1st of the Israel month, free_tier_cost_usd);
+  `quiz_sets` (id uuid, user_id, created_at, questions_used). No transcripts,
+  audio or prompts.
+- **Data access:** `UsageStore` interface (`server/src/db/store.ts`) with
+  `PgUsageStore` and an in-memory store for route tests.
+- **Users:** until step 3 the dev token maps to the user with google_sub
+  `'dev'`; `server/src/auth.ts` is the only place that resolves the user.
+- **Quotas** (`server/src/quota.ts`): before the OpenAI call, one atomic
+  `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit` reserves the
+  measured audio seconds or 1 action; refunded if the call fails or returns
+  nothing usable. Errors: `quota_exceeded` (429, `quota`, `resetsAt` = next
+  Israel midnight).
+- **Quiz set = 1 action:** `/v1/quiz/topics` reserves it and returns
+  `quizSetId` (refunded, no set, when there are no topics).
+  `/v1/quiz/question` requires `quizSetId` and atomically takes one of 5 slots
+  if the set is the user's and < 2 h old; otherwise 409 `quiz_set_invalid`
+  with `reason` (not_found / expired / exhausted). A failed question gives the
+  slot back.
+- **Free-tier ceiling:** before each call a free user is refused with
+  `free_tier_paused` (429, `resetsAt` = 1st of next Israel month) when the
+  month's free-tier spend ≥ `FREE_TIER_MONTHLY_BUDGET_USD`. After a successful
+  call the estimated cost (audio seconds × price; tokens × price with cached
+  input at the cached rate) is added to the day and the month in one
+  transaction. Requests in flight can overshoot by their own cost (accepted).
+- **Plans:** only `free`. Limits per plan in `server/src/config.ts`; a paid
+  plan gets its own limits and `countsTowardFreeTierBudget: false`.
+- **`GET /v1/usage`:** today's usage and limits, `resetsAt`, `freeTierPaused`
+  (no costs).
+- **Prompt caching:** chat requests send `prompt_cache_key` = hash of user id
+  + feature (`PROMPT_CACHE_KEY_ENABLED`, default true). To verify in the next
+  real-key smoke run (two questions on different topics of one set).
+- **Deploy:** `render.yaml` at the repo root (web service `0.5c-512mb` =
+  Starter, Postgres 17 `0.1c-256mb` = Basic-256mb, Frankfurt, internal-only
+  database). Owner deploys via Blueprint; checklist in `server/README.md`.
+- **Not in step 2:** per-user / per-IP request rate limiting (step 5).
+
+#### Results
+
+- **2026-12-07 real-key smoke run (step-2 code):** all endpoints HTTP 200,
+  `prompt_cache_key` accepted (no 400), quizSetId flow and `/v1/usage` OK.
+  Quiz questions still got `cachedPromptTokens` 0 on both questions (1,899 and
+  1,908 prompt tokens) despite the correct layout (static system prompt,
+  transcript, then topic). Decision: leave it (≈ $0.005 per quiz set on a 1 h
+  lecture) and keep `PROMPT_CACHE_KEY_ENABLED=true`.
 
 ## Things the owner does (outside the code)
 

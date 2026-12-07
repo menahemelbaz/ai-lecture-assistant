@@ -6,6 +6,7 @@ import type {
 } from "../src/ai.js";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import { MemoryUsageStore } from "../src/db/memoryStore.js";
 
 export const TEST_TOKEN = "t".repeat(40);
 
@@ -43,7 +44,9 @@ type ChatReply = AiResult<{ text: string; usage: ChatUsage | null }>;
 export function makeFakeAi(options: {
     chatText?: string | ((request: ChatRequest) => string);
     chatResult?: ChatReply;
+    chatUsage?: ChatUsage;
     transcriptText?: string;
+    transcribeResult?: AiResult<{ text: string }>;
 } = {}): FakeAi {
     const chatCalls: ChatRequest[] = [];
     const transcribeCalls: Buffer[] = [];
@@ -65,25 +68,61 @@ export function makeFakeAi(options: {
                         ? options.chatText(request)
                         : options.chatText ?? "fake answer";
 
-                return { ok: true, data: { text, usage: null } };
+                return { ok: true, data: { text, usage: options.chatUsage ?? null } };
             },
         },
         transcription: {
             model: "fake-transcribe",
             async transcribe(wav) {
                 transcribeCalls.push(wav);
+
+                if (options.transcribeResult) {
+                    return options.transcribeResult;
+                }
+
                 return { ok: true, data: { text: options.transcriptText ?? "שלום" } };
             },
         },
     };
 }
 
-export function makeApp(ai: FakeAi, env: Record<string, string> = {}) {
-    const config = loadConfig({
-        OPENAI_API_KEY: "sk-test",
-        DEV_AUTH_TOKEN: TEST_TOKEN,
-        ...env,
-    });
+export const TEST_ENV = {
+    OPENAI_API_KEY: "sk-test",
+    DEV_AUTH_TOKEN: TEST_TOKEN,
+    DATABASE_URL: "postgres://unused-in-route-tests",
+};
 
-    return buildApp({ config, ai, logger: false });
+export function makeApp(
+    ai: FakeAi,
+    env: Record<string, string> = {},
+    options: { store?: MemoryUsageStore; now?: () => Date } = {}
+) {
+    const config = loadConfig({ ...TEST_ENV, ...env });
+
+    return buildApp({
+        config,
+        ai,
+        store: options.store ?? new MemoryUsageStore(),
+        now: options.now,
+        logger: false,
+    });
+}
+
+// The users.id the dev token maps to.
+export async function devUserId(store: MemoryUsageStore): Promise<string> {
+    return (await store.findOrCreateUser("dev")).id;
+}
+
+// A clock the test can move.
+export function makeClock(iso: string) {
+    let current = new Date(iso);
+    return {
+        now: () => current,
+        set: (next: string) => {
+            current = new Date(next);
+        },
+        advanceMs: (ms: number) => {
+            current = new Date(current.getTime() + ms);
+        },
+    };
 }

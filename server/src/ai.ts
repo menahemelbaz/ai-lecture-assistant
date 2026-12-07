@@ -25,6 +25,9 @@ export interface ChatRequest {
     reasoningEffort: "none" | "low" | "medium" | "high";
     maxCompletionTokens: number;
     json?: boolean;
+    // Sent as OpenAI's `prompt_cache_key`: requests with the same key are
+    // routed together, which improves cache hits on a shared prompt prefix.
+    cacheKey?: string;
 }
 
 // Token counts reported by OpenAI, logged so real costs can be measured.

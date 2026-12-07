@@ -1,13 +1,28 @@
-// Entry point: load configuration, wire the OpenAI providers, start listening.
+// Entry point: load configuration, connect to Postgres and apply migrations,
+// wire the OpenAI providers, start listening.
 
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { runMigrations } from "./db/migrate.js";
+import { PgUsageStore } from "./db/pgStore.js";
+import { createPool } from "./db/pool.js";
 import {
     createOpenAiChatProvider,
     createOpenAiTranscriptionProvider,
 } from "./openai.js";
 
 const config = loadConfig();
+
+const pool = createPool(config.database);
+
+try {
+    const applied = await runMigrations(pool);
+    console.log(JSON.stringify({ msg: "migrations_done", applied }));
+} catch (err) {
+    console.error(JSON.stringify({ msg: "migrations_failed", error: (err as Error).message }));
+    await pool.end().catch(() => {});
+    process.exit(1);
+}
 
 const openAiOptions = {
     apiKey: config.openaiApiKey,
@@ -23,6 +38,7 @@ const app = buildApp({
             openAiOptions
         ),
     },
+    store: new PgUsageStore(pool),
 });
 
 // Let in-flight requests finish when the platform stops the instance.

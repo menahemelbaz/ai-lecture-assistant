@@ -99,6 +99,10 @@ export function createOpenAiChatProvider(
                 body.response_format = { type: "json_object" };
             }
 
+            if (request.cacheKey) {
+                body.prompt_cache_key = request.cacheKey;
+            }
+
             try {
                 const response = await fetchWithTimeout(
                     CHAT_COMPLETIONS_URL,
