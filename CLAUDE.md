@@ -40,6 +40,10 @@ rules below about the user's API key still apply to `src/`.
   needs a size limit, checked before any OpenAI call.
 - Never log request bodies, transcripts, audio or auth headers.
 - The server stores no audio or transcripts.
+- Postgres via `pg` (no ORM); `DATABASE_URL` is required. Schema changes are
+  new files in `server/migrations/NNN_name.sql` (applied at startup, never edit
+  an applied one). The database holds users, usage counters, estimated costs
+  and quiz-set ids only: never transcripts, audio or prompts.
 - Run `npm test` in `server/` after server changes.
 
 ## Browser extension structure

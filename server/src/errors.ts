@@ -15,15 +15,23 @@ export type ApiErrorKind =
     | "timeout"
     | "upstream_failed"
     | "not_found"
-    | "internal";
+    | "internal"
+    // Daily quota used up (429). Body adds `quota` and `resetsAt`.
+    | "quota_exceeded"
+    // Monthly free-tier budget spent (429). Body adds `resetsAt`.
+    | "free_tier_paused"
+    // quizSetId unknown, not the user's, expired, or all questions used (409).
+    // Body adds `reason`.
+    | "quiz_set_invalid";
 
 export function sendError(
     reply: FastifyReply,
     status: number,
     errorKind: ApiErrorKind,
-    error: string
+    error: string,
+    extra: Record<string, unknown> = {}
 ): FastifyReply {
-    return reply.code(status).send({ ok: false, errorKind, error });
+    return reply.code(status).send({ ok: false, errorKind, error, ...extra });
 }
 
 // Maps a failed OpenAI call to an HTTP response.

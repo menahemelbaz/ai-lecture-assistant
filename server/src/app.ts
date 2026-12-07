@@ -1,21 +1,34 @@
 // Builds the Fastify app. Kept separate from index.ts so tests can create an
-// app with fake AI providers and call it in-process (app.inject).
+// app with fake AI providers and an in-memory store and call it in-process
+// (app.inject).
 
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { AiProviders } from "./ai.js";
 import type { ServerConfig } from "./config.js";
-import { createDevAuthHook } from "./auth.js";
+import type { UsageStore } from "./db/store.js";
+import { createAuthHook } from "./auth.js";
 import { sendError } from "./errors.js";
+import { QuotaService } from "./quota.js";
 import { chatFeatureRoutes } from "./routes/chatFeatures.js";
 import { transcribeRoutes } from "./routes/transcribe.js";
+import { usageRoutes } from "./routes/usage.js";
 
 export interface BuildAppOptions {
     config: ServerConfig;
     ai: AiProviders;
+    store: UsageStore;
     logger?: boolean;
+    // Clock for quota days and quiz-set ages; tests pass a fixed one.
+    now?: () => Date;
 }
 
-export function buildApp({ config, ai, logger = true }: BuildAppOptions): FastifyInstance {
+export function buildApp({
+    config,
+    ai,
+    store,
+    logger = true,
+    now = () => new Date(),
+}: BuildAppOptions): FastifyInstance {
     const app = Fastify({
         // Request logs carry method, URL and status only: never headers or
         // bodies, so tokens and transcripts stay out of the logs.
@@ -78,11 +91,19 @@ export function buildApp({ config, ai, logger = true }: BuildAppOptions): Fastif
         },
     }));
 
+    const quota = new QuotaService(store, config, now);
+    const deps = { config, ai, store, quota };
+
     // Everything else under /v1 requires sign-in.
     app.register(async (secured) => {
-        secured.addHook("onRequest", createDevAuthHook(config.devAuthToken));
-        await secured.register(transcribeRoutes, { config, ai });
-        await secured.register(chatFeatureRoutes, { config, ai });
+        secured.addHook("onRequest", createAuthHook(config.devAuthToken, store));
+        await secured.register(transcribeRoutes, deps);
+        await secured.register(chatFeatureRoutes, deps);
+        await secured.register(usageRoutes, deps);
+    });
+
+    app.addHook("onClose", async () => {
+        await store.close();
     });
 
     return app;

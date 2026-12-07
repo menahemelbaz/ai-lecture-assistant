@@ -11,12 +11,50 @@ export interface ReasoningSettings {
     maxCompletionTokens: number;
 }
 
+// Only the free plan exists for now. A paid plan is added here (and in
+// `plans` below) with its own limits; quota.ts already skips the free-tier
+// budget for any plan whose `countsTowardFreeTierBudget` is false.
+export type PlanName = "free";
+
+export interface PlanLimits {
+    dailyAudioSeconds: number;
+    dailyAiActions: number;
+    // Free plans share the monthly free-tier budget and pause when it is spent.
+    countsTowardFreeTierBudget: boolean;
+}
+
+export interface Prices {
+    // USD per audio minute (gpt-transcribe, billed per second).
+    transcribePerMinute: number;
+    // USD per 1M tokens. Reasoning tokens are part of completion tokens.
+    chatInputPerMillion: number;
+    chatCachedInputPerMillion: number;
+    chatOutputPerMillion: number;
+}
+
 export interface ServerConfig {
     port: number;
     host: string;
     openaiApiKey: string;
     devAuthToken: string;
     openaiTimeoutMs: number;
+    database: {
+        url: string;
+        // "verify" (DATABASE_SSL=true): TLS with certificate verification; "no-verify": TLS without
+        // it. Off by default (Render's internal URL needs no TLS).
+        ssl: false | "verify" | "no-verify";
+        poolMax: number;
+    };
+    plans: Record<PlanName, PlanLimits>;
+    // Monthly ceiling for all free users together (estimated OpenAI cost).
+    freeTierMonthlyBudgetUsd: number;
+    prices: Prices;
+    quizSets: {
+        maxQuestions: number;
+        maxAgeMs: number;
+    };
+    // Sends OpenAI a hashed per-user, per-feature `prompt_cache_key`.
+    promptCacheKeyEnabled: boolean;
     models: {
         chat: string;
         transcribe: string;
@@ -30,7 +68,9 @@ export interface ServerConfig {
     limits: {
         // Whole JSON request body, checked before parsing.
         maxJsonBodyBytes: number;
-        // About 4 hours of Hebrew lecture. Calibrate against real transcripts.
+        // 200,000 chars is about 6 hours of Hebrew at a slow speaker's pace
+        // (~32,000 chars/hour, ~2.6 chars/token, measured in step 1b); less
+        // for fast speakers.
         maxTranscriptChars: number;
         maxQuestionChars: number;
         maxTopicChars: number;
@@ -62,6 +102,62 @@ function readInt(
     return value;
 }
 
+function readPositiveNumber(
+    env: NodeJS.ProcessEnv,
+    name: string,
+    fallback: number
+): number {
+    const raw = env[name];
+
+    if (raw === undefined || raw === "") {
+        return fallback;
+    }
+
+    const value = Number(raw);
+
+    if (!Number.isFinite(value) || value <= 0) {
+        throw new Error(`${name} must be a positive number, got "${raw}".`);
+    }
+
+    return value;
+}
+
+function readBoolean(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+    const raw = env[name]?.trim().toLowerCase();
+
+    if (raw === undefined || raw === "") {
+        return fallback;
+    }
+
+    if (raw === "true" || raw === "1") {
+        return true;
+    }
+
+    if (raw === "false" || raw === "0") {
+        return false;
+    }
+
+    throw new Error(`${name} must be true or false, got "${env[name]}".`);
+}
+
+function readDatabaseSsl(env: NodeJS.ProcessEnv): ServerConfig["database"]["ssl"] {
+    const raw = env.DATABASE_SSL?.trim().toLowerCase();
+
+    if (!raw || raw === "false" || raw === "0") {
+        return false;
+    }
+
+    if (raw === "true" || raw === "1") {
+        return "verify";
+    }
+
+    if (raw === "no-verify") {
+        return "no-verify";
+    }
+
+    throw new Error(`DATABASE_SSL must be true, false or no-verify, got "${env.DATABASE_SSL}".`);
+}
+
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {
     const value = env[name]?.trim();
 
@@ -85,6 +181,31 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         openaiApiKey: readRequired(env, "OPENAI_API_KEY"),
         devAuthToken,
         openaiTimeoutMs: readInt(env, "OPENAI_TIMEOUT_MS", 60000),
+        database: {
+            url: readRequired(env, "DATABASE_URL"),
+            ssl: readDatabaseSsl(env),
+            poolMax: readInt(env, "DATABASE_POOL_MAX", 10),
+        },
+        plans: {
+            free: {
+                dailyAudioSeconds: readInt(env, "FREE_DAILY_AUDIO_MINUTES", 60) * 60,
+                dailyAiActions: readInt(env, "FREE_DAILY_AI_ACTIONS", 15),
+                countsTowardFreeTierBudget: true,
+            },
+        },
+        freeTierMonthlyBudgetUsd: readPositiveNumber(env, "FREE_TIER_MONTHLY_BUDGET_USD", 50),
+        prices: {
+            transcribePerMinute: 0.0045,
+            chatInputPerMillion: 0.1,
+            chatCachedInputPerMillion: 0.01,
+            chatOutputPerMillion: 0.5,
+        },
+        quizSets: {
+            // A quiz set is one AI action: topics + up to 5 questions.
+            maxQuestions: 5,
+            maxAgeMs: 2 * 60 * 60 * 1000,
+        },
+        promptCacheKeyEnabled: readBoolean(env, "PROMPT_CACHE_KEY_ENABLED", true),
         models: {
             chat: env.CHAT_MODEL?.trim() || "gpt-6-luna",
             transcribe: env.TRANSCRIBE_MODEL?.trim() || "gpt-transcribe",

@@ -5,27 +5,71 @@ requests from the extension, calls OpenAI with the server's own key, and returns
 the results. Prompts and model choice live here, so the extension can only ask
 for a feature, never send its own prompt or pick a model.
 
-**Status:** step 1 of the migration (MVP skeleton). Not used by the extension
-yet. Authentication is a temporary shared token (`DEV_AUTH_TOKEN`); Google
-sign-in, the database, usage quotas and payments come in the next steps.
+**Status:** step 2 of the migration (Postgres, daily quotas, free-tier
+ceiling, `render.yaml`). Not used by the extension yet. Authentication is a
+temporary shared token (`DEV_AUTH_TOKEN`) mapped to one test user; Google
+sign-in and payments come in the next steps.
 
 ## What the server stores
 
-Nothing yet. Audio and transcripts are processed per request and never written
-to disk or logs. Logs contain the request method, URL, status, and per-call
-usage numbers (audio seconds, token counts), never request bodies or headers.
+In Postgres: users (id, Google subject, optional email, plan), per-user daily
+usage counters (audio seconds, AI actions, estimated cost), the month's total
+estimated free-tier cost, and quiz sets (id, owner, creation time, questions
+used). Audio and transcripts are processed per request and never written to
+the database, disk or logs. Logs contain the request method, URL, status, the
+internal user id and per-call usage numbers (audio seconds, token counts,
+estimated cost), never request bodies, emails or headers.
 
 ## Run locally
 
-Requires Node.js 22+.
+Requires Node.js 22+ and PostgreSQL (17 on Render).
 
 ```bash
 cd server
 npm install
-cp .env.example .env       # then fill in OPENAI_API_KEY and DEV_AUTH_TOKEN
-npm run dev                # builds and starts on http://localhost:3000
-npm test                   # unit tests (no OpenAI calls)
+createdb lecture_assistant_dev                        # local Postgres
+createdb lecture_assistant_test                       # only for integration tests
+cp .env.example .env       # then fill in OPENAI_API_KEY, DEV_AUTH_TOKEN, DATABASE_URL
+npm run dev                # builds, applies migrations, starts on http://localhost:3000
+npm test                   # unit + route tests (no OpenAI calls, no database)
+
+# Postgres integration tests (the test database is wiped first):
+TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
 ```
+
+### Database
+
+- Plain SQL migrations in `migrations/NNN_name.sql`, applied in order at
+  startup (`src/db/migrate.ts`). Each runs once, in a transaction, recorded in
+  `schema_migrations`; a Postgres advisory lock stops two instances from
+  migrating at the same time. Never edit an applied migration: add a new file.
+- Data access goes through the `UsageStore` interface (`src/db/store.ts`):
+  `PgUsageStore` in production, `MemoryUsageStore` in route tests.
+
+| Table | Columns |
+|---|---|
+| `users` | `id` uuid PK, `google_sub` text unique (`'dev'` until step 3), `email` text null, `plan` text default `'free'`, `created_at` |
+| `daily_usage` | PK (`user_id`, `day`), `day` = Israel calendar date, `audio_seconds` numeric(12,3), `ai_actions` int, `est_cost_usd` numeric(14,8) |
+| `monthly_spend` | `month` date PK (1st of the Israel month), `free_tier_cost_usd` numeric(14,8) |
+| `quiz_sets` | `id` uuid PK, `user_id`, `created_at`, `questions_used` int |
+
+### Quotas and the free-tier ceiling
+
+- Free plan, per user per Israel calendar day: `FREE_DAILY_AUDIO_MINUTES`
+  (60) of transcription and `FREE_DAILY_AI_ACTIONS` (15) AI actions. Both reset
+  at midnight `Asia/Jerusalem`.
+- One AI action = one `/v1/ask`, one `/v1/summary`, or one quiz set
+  (`/v1/quiz/topics` + up to 5 `/v1/quiz/question` within 2 hours).
+- Before each OpenAI call the server reserves the amount (audio seconds
+  measured from the WAV header, or 1 action) with one atomic SQL statement
+  that only succeeds if the result stays within the limit, so parallel
+  requests can't overshoot. A failed call (or unusable model output, or
+  "not enough content" for quiz topics) is refunded.
+- After each successful call the estimated OpenAI cost (prices in
+  `src/config.ts`) is added to the user's day and to the month's free-tier
+  total. When that total reaches `FREE_TIER_MONTHLY_BUDGET_USD`, free users get
+  `free_tier_paused` until the 1st of next month (Israel time). Requests
+  already in flight can overshoot by their own cost.
 
 Generate a dev token:
 
@@ -33,7 +77,7 @@ Generate a dev token:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-### First run against OpenAI (smoke test)
+### Smoke test against OpenAI
 
 With the server running in one terminal:
 
@@ -45,16 +89,11 @@ node --env-file=.env scripts/smoke.mjs chunk.wav            # transcript = the c
 node --env-file=.env scripts/smoke.mjs chunk.wav lecture.txt # with a longer transcript
 ```
 
-Check on the first real run:
-
-- [ ] `gpt-6-luna` accepts `reasoning_effort` + `max_completion_tokens` on Chat
-      Completions (no 400 errors).
-- [ ] `gpt-transcribe` returns Hebrew text from a 5-second chunk.
-- [ ] Token counts in the `ai_usage` log lines: how many tokens one hour of
-      Hebrew transcript is (calibrates `MAX_TRANSCRIPT_CHARS`), and whether
-      `cachedPromptTokens` is non-zero on repeated questions.
-- [ ] OpenAI usage dashboard: is a 5-second chunk billed as 5 seconds, or
-      rounded up? If rounded, switch the extension to longer chunks.
+Each run uses 3 AI actions plus the chunk's audio seconds from the dev user's
+daily quota, and prints `/v1/usage` at the end. It asks two quiz questions on
+different topics of one set: with `prompt_cache_key`, the second should show
+`cachedPromptTokens` > 0 in the `ai_usage` log line. Step 1b results are in
+`docs/server-plan.md`.
 
 ## Configuration
 
@@ -62,14 +101,22 @@ Check on the first real run:
 |---|---|---|
 | `OPENAI_API_KEY` | — (required) | Server's OpenAI key. Use a dedicated project with a monthly spend limit. |
 | `DEV_AUTH_TOKEN` | — (required, ≥ 32 chars) | Temporary shared bearer token until Google sign-in. |
+| `DATABASE_URL` | — (required) | Postgres connection string. On Render it comes from the database. |
+| `DATABASE_SSL` | `false` | `true`: TLS with certificate check; `no-verify`: TLS without it. Render's internal URL needs none. |
+| `DATABASE_POOL_MAX` | `10` | Max Postgres connections per instance. |
+| `FREE_DAILY_AUDIO_MINUTES` | `60` | Free plan: transcription minutes per Israel day. |
+| `FREE_DAILY_AI_ACTIONS` | `15` | Free plan: AI actions per Israel day. |
+| `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
+| `PROMPT_CACHE_KEY_ENABLED` | `true` | Send OpenAI a hashed per-user, per-feature `prompt_cache_key`. Set `false` if the model rejects it. |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Listen address (Render sets `PORT`). |
 | `CHAT_MODEL` | `gpt-6-luna` | Model for ask, summary and quiz. |
 | `TRANSCRIBE_MODEL` | `gpt-transcribe` | Speech-to-text model. |
-| `MAX_TRANSCRIPT_CHARS` | `200000` | Transcript limit (~4 hours of Hebrew lecture). |
+| `MAX_TRANSCRIPT_CHARS` | `200000` | Transcript limit (~6 hours of Hebrew at a slow pace; less for fast speakers). |
 | `MAX_AUDIO_SECONDS` | `30` | Longest accepted audio chunk. |
 | `OPENAI_TIMEOUT_MS` | `60000` | Timeout per OpenAI call. |
 
-Reasoning effort and output-token limits per feature are in `src/config.ts`.
+Reasoning effort, output-token limits, OpenAI prices and quiz-set rules are in
+`src/config.ts`.
 
 ## API
 
@@ -83,8 +130,9 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `POST /v1/transcribe` | raw WAV, `Content-Type: audio/wav` (mono, 16-bit PCM) | `{ ok, text, seconds }` |
 | `POST /v1/ask` | `{ question, transcript }` | `{ ok, answer }` |
 | `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
-| `POST /v1/quiz/topics` | `{ transcript }` | `{ ok, enoughContent, topics? }` |
-| `POST /v1/quiz/question` | `{ transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` |
+| `POST /v1/quiz/topics` | `{ transcript }` | `{ ok, enoughContent, topics?, quizSetId? }` (1 action; refunded when there are no topics) |
+| `POST /v1/quiz/question` | `{ quizSetId, transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` (not an action; max 5 per set, set valid 2 h) |
+| `GET /v1/usage` | — | `{ ok, plan, day, resetsAt, audio: { usedSeconds, limitSeconds }, aiActions: { used, limit }, freeTierPaused, freeTierResetsAt? }` |
 
 | `errorKind` | HTTP | When |
 |---|---|---|
@@ -92,6 +140,9 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `invalid_request` | 400 | Malformed body, missing or unknown fields |
 | `too_large` | 413 | Body over 1 MB, a field over its limit, audio chunk too long |
 | `unsupported_audio` | 400 | Not mono 16-bit PCM WAV |
+| `quota_exceeded` | 429 | Daily quota used up. Adds `quota: "audio" \| "ai_actions"` and `resetsAt` (next midnight, Israel time, ISO). |
+| `free_tier_paused` | 429 | Monthly free-tier budget spent. Adds `resetsAt` (1st of next month, Israel time). |
+| `quiz_set_invalid` | 409 | `quizSetId` unknown / another user's, expired, or all 5 questions used. Adds `reason: "not_found" \| "expired" \| "exhausted"`. |
 | `service_busy` | 503 | OpenAI rate-limited the server's account |
 | `timeout` | 504 | OpenAI did not answer in time |
 | `upstream_failed` | 502 | Any other OpenAI failure, or malformed model output |
@@ -106,21 +157,48 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
    endpoint on the server.
 5. Audio duration is measured by the server from the WAV header, never taken
    from the client.
+6. Per-user daily quotas and the monthly free-tier ceiling (see "Quotas").
+   Per-user / per-IP request rate limiting comes in step 5.
+
+## Deploy to Render
+
+1. Render dashboard → **New → Blueprint** → pick this repository. Render reads
+   `render.yaml` (repo root): a web service (Frankfurt, `0.5c-512mb` =
+   Starter) built from `server/`, and a Postgres 17 database (`0.1c-256mb` =
+   Basic-256mb) reachable only from the service.
+2. Fill in the two prompted variables: `OPENAI_API_KEY` (the server's own
+   OpenAI project) and `DEV_AUTH_TOKEN` (a fresh random token, not the local
+   one). `DATABASE_URL` is set from the database automatically.
+3. Optional: to change the free-tier ceiling or the daily limits, add
+   `FREE_TIER_MONTHLY_BUDGET_USD` (default 50), `FREE_DAILY_AUDIO_MINUTES` or
+   `FREE_DAILY_AI_ACTIONS` in the service's Environment settings (they are not
+   in `render.yaml`, so a Blueprint sync won't reset them).
+4. After the deploy, the log shows `migrations_done`, and
+   `curl https://<service>.onrender.com/health` returns `{"ok":true}`.
+5. Smoke test against it: `SMOKE_URL=https://<service>.onrender.com` plus
+   `DEV_AUTH_TOKEN` set to the Render token (variables already in the
+   environment take precedence over `--env-file`), then
+   `node --env-file=.env scripts/smoke.mjs chunk.wav`.
 
 ## Layout
 
 ```
 src/
-  index.ts        entry point (config + OpenAI providers + listen)
+  index.ts        entry point (config + database + migrations + OpenAI providers + listen)
   app.ts          Fastify app, error handling, route registration
   config.ts       environment variables and all limits
-  auth.ts         temporary bearer-token check (Google sign-in replaces it)
+  auth.ts         resolves the user (dev token → 'dev' user; Google sign-in replaces it)
+  quota.ts        daily quotas, free-tier ceiling, cost estimates
+  time.ts         Israel-time day / month boundaries (DST-safe)
+  db/             UsageStore interface, Postgres + in-memory stores, pool, migration runner
   ai.ts           provider interfaces (chat, transcription)
   openai.ts       OpenAI implementation of the providers
   prompts.ts      prompts for every feature (moved from the extension)
   wav.ts          WAV header parsing / duration
   errors.ts       error response helpers
-  routes/         transcribe + chat features (ask, summary, quiz)
-test/             unit tests with fake providers (node:test)
+  routes/         transcribe, chat features (ask, summary, quiz), usage
+migrations/       plain SQL migrations, applied at startup
+test/             unit + route tests with fake providers and the in-memory store;
+                  db.integration.test.ts runs only with TEST_DATABASE_URL
 scripts/smoke.mjs manual end-to-end check with a real key
 ```

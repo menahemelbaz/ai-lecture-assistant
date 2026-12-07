@@ -2,15 +2,19 @@
 // Body: one WAV audio chunk (Content-Type: audio/wav), as produced by the
 // extension's offscreen document.
 // Response: { ok: true, text, seconds }
+//
+// Reserves the server-measured audio seconds against the user's daily
+// transcription quota before the OpenAI call, and refunds them if it fails.
 
 import type { FastifyInstance } from "fastify";
-import type { RouteDeps } from "./types.js";
+import { userOf, type RouteDeps } from "./types.js";
 import { sendAiError, sendError } from "../errors.js";
+import { roundSeconds, transcribeCostUsd } from "../quota.js";
 import { parseWav } from "../wav.js";
 
 export async function transcribeRoutes(
     app: FastifyInstance,
-    { config, ai }: RouteDeps
+    { config, ai, quota }: RouteDeps
 ): Promise<void> {
     app.post(
         "/v1/transcribe",
@@ -49,9 +53,22 @@ export async function transcribeRoutes(
                 return { ok: true, text: "", seconds };
             }
 
+            const user = userOf(request);
+            const reservation = await quota.guard(
+                user,
+                reply,
+                "audio_seconds",
+                roundSeconds(seconds)
+            );
+
+            if (!reservation) {
+                return reply;
+            }
+
             const result = await ai.transcription.transcribe(body);
 
             if (!result.ok) {
+                await quota.refund(reservation, request.log);
                 request.log.error(
                     { feature: "transcribe", errorKind: result.errorKind, detail: result.error },
                     "ai_error"
@@ -59,15 +76,17 @@ export async function transcribeRoutes(
                 return sendAiError(reply, result.errorKind);
             }
 
-            // Measured duration, logged for cost tracking (and, next step, the
-            // per-user transcription quota).
+            const costUsd = transcribeCostUsd(seconds, config.prices);
+            await quota.recordCost(user, costUsd, request.log, reservation.day);
+
             request.log.info(
                 {
                     feature: "transcribe",
-                    user: request.user?.id,
+                    user: user.id,
                     model: ai.transcription.model,
                     seconds: Number(seconds.toFixed(2)),
                     chars: result.data.text.length,
+                    costUsd,
                 },
                 "ai_usage"
             );

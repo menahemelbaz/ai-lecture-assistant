@@ -1,6 +1,8 @@
 // Manual end-to-end check against a running server with a real OpenAI key.
 // Calls every endpoint once and prints the result and timing, so the first
-// real run shows whether OpenAI accepts the request parameters.
+// real run shows whether OpenAI accepts the request parameters. Quiz questions
+// use the quizSetId returned by quiz topics; today's usage is printed at the
+// end (each run uses 3 AI actions and the chunk's audio seconds).
 //
 // Usage (server running in another terminal with `npm run dev`):
 //   node --env-file=.env scripts/smoke.mjs <chunk.wav> [transcript.txt]
@@ -66,11 +68,18 @@ await call("summary", "/v1/summary", postJson("/v1/summary", { transcript }));
 
 const topics = await call("quiz topics", "/v1/quiz/topics", postJson("/v1/quiz/topics", { transcript }));
 
-if (topics.enoughContent && topics.topics?.length) {
-    await call("quiz question", "/v1/quiz/question", postJson("/v1/quiz/question", {
-        transcript,
-        topic: topics.topics[0],
-    }));
+if (topics.enoughContent && topics.quizSetId && topics.topics?.length) {
+    // Two questions on different topics of the same set: the second shows
+    // whether prompt_cache_key gives cached tokens when the topic changes.
+    for (const topic of topics.topics.slice(0, 2)) {
+        await call("quiz question", "/v1/quiz/question", postJson("/v1/quiz/question", {
+            quizSetId: topics.quizSetId,
+            transcript,
+            topic,
+        }));
+    }
 }
+
+await call("usage", "/v1/usage", { headers: auth });
 
 console.log("\nToken usage per call is in the server log (lines with msg \"ai_usage\").");

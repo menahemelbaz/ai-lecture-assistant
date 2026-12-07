@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AUTH, makeApp, makeFakeAi, makeWav } from "./helpers.js";
+import { MemoryUsageStore } from "../src/db/memoryStore.js";
+import { AUTH, devUserId, makeApp, makeFakeAi, makeWav, TEST_ENV } from "./helpers.js";
+
+async function newQuizSet(store: MemoryUsageStore): Promise<string> {
+    const now = new Date();
+    return store.createQuizSet(await devUserId(store), now, new Date(0));
+}
 
 const VALID_QUESTION = {
     question: "מהי נגזרת?",
@@ -152,23 +158,27 @@ test("quiz topics are parsed and capped at four", async () => {
         payload: { transcript: LECTURE },
     });
 
-    assert.deepEqual(res.json(), {
+    const { quizSetId, ...rest } = res.json();
+    assert.deepEqual(rest, {
         ok: true,
         enoughContent: true,
         topics: ["א", "ב", "ג", "ד"],
     });
+    assert.equal(typeof quizSetId, "string");
     assert.equal(ai.chatCalls[0].json, true);
 });
 
 test("quiz question puts the transcript before the changing parts", async () => {
     const ai = makeFakeAi({ chatText: JSON.stringify(VALID_QUESTION) });
-    const app = makeApp(ai);
+    const store = new MemoryUsageStore();
+    const app = makeApp(ai, {}, { store });
 
     const res = await app.inject({
         method: "POST",
         url: "/v1/quiz/question",
         headers: AUTH,
         payload: {
+            quizSetId: await newQuizSet(store),
             transcript: LECTURE,
             topic: "נגזרות",
             previousQuestions: ["שאלה קודמת"],
@@ -188,13 +198,14 @@ test("quiz question with two correct options is rejected", async () => {
     const broken = structuredClone(VALID_QUESTION);
     broken.options[0].isCorrect = true;
 
-    const app = makeApp(makeFakeAi({ chatText: JSON.stringify(broken) }));
+    const store = new MemoryUsageStore();
+    const app = makeApp(makeFakeAi({ chatText: JSON.stringify(broken) }), {}, { store });
 
     const res = await app.inject({
         method: "POST",
         url: "/v1/quiz/question",
         headers: AUTH,
-        payload: { transcript: LECTURE, topic: "נגזרות" },
+        payload: { quizSetId: await newQuizSet(store), transcript: LECTURE, topic: "נגזרות" },
     });
 
     assert.equal(res.statusCode, 502);
@@ -209,6 +220,7 @@ test("too many previous questions are rejected", async () => {
         url: "/v1/quiz/question",
         headers: AUTH,
         payload: {
+            quizSetId: "00000000-0000-4000-8000-000000000000",
             transcript: LECTURE,
             topic: "נגזרות",
             previousQuestions: Array.from({ length: 21 }, (_, i) => `q${i}`),
@@ -304,6 +316,35 @@ test("config refuses a short dev token", async () => {
     const { loadConfig } = await import("../src/config.js");
 
     assert.throws(() =>
-        loadConfig({ OPENAI_API_KEY: "sk", DEV_AUTH_TOKEN: "short" })
+        loadConfig({ ...TEST_ENV, DEV_AUTH_TOKEN: "short" })
     );
+});
+
+test("config requires DATABASE_URL", async () => {
+    const { loadConfig } = await import("../src/config.js");
+    const { DATABASE_URL: _omit, ...rest } = TEST_ENV;
+
+    assert.throws(() => loadConfig(rest), /DATABASE_URL/);
+});
+
+test("prompt_cache_key is a hash per user and feature, and can be disabled", async () => {
+    const ai = makeFakeAi();
+    const store = new MemoryUsageStore();
+    const app = makeApp(ai, {}, { store });
+    const payload = { question: "q", transcript: LECTURE };
+
+    await app.inject({ method: "POST", url: "/v1/ask", headers: AUTH, payload });
+    await app.inject({ method: "POST", url: "/v1/ask", headers: AUTH, payload });
+    await app.inject({ method: "POST", url: "/v1/summary", headers: AUTH, payload: { transcript: LECTURE } });
+
+    const [askKey1, askKey2, summaryKey] = ai.chatCalls.map((c) => c.cacheKey);
+    assert.match(askKey1 ?? "", /^[0-9a-f]{32}$/);
+    assert.equal(askKey1, askKey2);
+    assert.notEqual(askKey1, summaryKey);
+    assert.ok(!askKey1?.includes(await devUserId(store)));
+
+    const off = makeFakeAi();
+    const offApp = makeApp(off, { PROMPT_CACHE_KEY_ENABLED: "false" });
+    await offApp.inject({ method: "POST", url: "/v1/ask", headers: AUTH, payload });
+    assert.equal(off.chatCalls[0].cacheKey, undefined);
 });
