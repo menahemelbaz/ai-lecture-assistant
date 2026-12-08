@@ -31,6 +31,41 @@ export class PgUsageStore implements UsageStore {
         return rows[0];
     }
 
+    async upsertGoogleUser(googleSub: string, email: string): Promise<StoredUser> {
+        const { rows } = await this.pool.query<StoredUser>(
+            `INSERT INTO users (google_sub, email) VALUES ($1, $2)
+             ON CONFLICT (google_sub) DO UPDATE SET email = EXCLUDED.email
+             RETURNING id, plan`,
+            [googleSub, email]
+        );
+        return rows[0];
+    }
+
+    async createSession(userId: string, tokenHash: Buffer, expiresAt: Date, now: Date): Promise<void> {
+        await this.pool.query(
+            `WITH expired AS (
+                DELETE FROM sessions WHERE user_id = $1 AND expires_at <= $4
+             )
+             INSERT INTO sessions (user_id, token_hash, created_at, expires_at)
+             VALUES ($1, $2, $4, $3)`,
+            [userId, tokenHash, expiresAt, now]
+        );
+    }
+
+    async findSessionUser(tokenHash: Buffer, now: Date): Promise<StoredUser | null> {
+        const { rows } = await this.pool.query<StoredUser>(
+            `SELECT u.id, u.plan
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = $1 AND s.expires_at > $2`,
+            [tokenHash, now]
+        );
+        return rows[0] ?? null;
+    }
+
+    async deleteSession(tokenHash: Buffer): Promise<void> {
+        await this.pool.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
+    }
+
     async reserve(
         userId: string,
         day: string,

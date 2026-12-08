@@ -5,14 +5,16 @@ requests from the extension, calls OpenAI with the server's own key, and returns
 the results. Prompts and model choice live here, so the extension can only ask
 for a feature, never send its own prompt or pick a model.
 
-**Status:** step 2 of the migration (Postgres, daily quotas, free-tier
-ceiling, `render.yaml`). Not used by the extension yet. Authentication is a
-temporary shared token (`DEV_AUTH_TOKEN`) mapped to one test user; Google
-sign-in and payments come in the next steps.
+**Status:** step 3 of the migration (Google sign-in and sessions on top of
+step 2's Postgres, daily quotas and free-tier ceiling). Deployed on Render at
+`https://lecture-assistant-server.onrender.com`. The extension signs in from
+its options page; its AI features switch to the server in step 4. Payments
+come later.
 
 ## What the server stores
 
-In Postgres: users (id, Google subject, optional email, plan), per-user daily
+In Postgres: users (id, Google subject, email, plan), sign-in sessions (only
+a SHA-256 of each session token, never the token), per-user daily
 usage counters (audio seconds, AI actions, estimated cost), the month's total
 estimated free-tier cost, and quiz sets (id, owner, creation time, questions
 used). Audio and transcripts are processed per request and never written to
@@ -29,7 +31,7 @@ cd server
 npm install
 createdb lecture_assistant_dev                        # local Postgres
 createdb lecture_assistant_test                       # only for integration tests
-cp .env.example .env       # then fill in OPENAI_API_KEY, DEV_AUTH_TOKEN, DATABASE_URL
+cp .env.example .env       # then fill in OPENAI_API_KEY, DATABASE_URL (GOOGLE_CLIENT_ID is prefilled; DEV_AUTH_TOKEN optional)
 npm run dev                # builds, applies migrations, starts on http://localhost:3000
 npm test                   # unit + route tests (no OpenAI calls, no database)
 
@@ -48,7 +50,8 @@ TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
 
 | Table | Columns |
 |---|---|
-| `users` | `id` uuid PK, `google_sub` text unique (`'dev'` until step 3), `email` text null, `plan` text default `'free'`, `created_at` |
+| `users` | `id` uuid PK, `google_sub` text unique (Google `sub`; `'dev'` for the dev token), `email` text null (updated at each sign-in), `plan` text default `'free'`, `created_at` |
+| `sessions` | `id` uuid PK, `user_id` (cascade delete), `token_hash` bytea unique (SHA-256, 32 bytes), `created_at`, `expires_at` |
 | `daily_usage` | PK (`user_id`, `day`), `day` = Israel calendar date, `audio_seconds` numeric(12,3), `ai_actions` int, `est_cost_usd` numeric(14,8) |
 | `monthly_spend` | `month` date PK (1st of the Israel month), `free_tier_cost_usd` numeric(14,8) |
 | `quiz_sets` | `id` uuid PK, `user_id`, `created_at`, `questions_used` int |
@@ -71,12 +74,6 @@ TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
   `free_tier_paused` until the 1st of next month (Israel time). Requests
   already in flight can overshoot by their own cost.
 
-Generate a dev token:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
 ### Smoke test against OpenAI
 
 With the server running in one terminal:
@@ -95,12 +92,56 @@ different topics of one set: with `prompt_cache_key`, the second should show
 `cachedPromptTokens` > 0 in the `ai_usage` log line. Step 1b results are in
 `docs/server-plan.md`.
 
+## Authentication
+
+Sign-in is Google only. The extension uses `chrome.identity.launchWebAuthFlow`
+with a Google OAuth client of type **Web application** (not
+`chrome.identity.getAuthToken`, which needs the user signed in to the Chrome
+profile and works only in Chrome).
+
+1. The extension picks a random nonce and opens
+   `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`,
+   `response_type=id_token`, `redirect_uri` =
+   `chrome.identity.getRedirectURL()`, `scope=openid email profile`, the nonce
+   and `prompt=select_account`.
+2. It takes `id_token` from the redirect URL's fragment and sends
+   `POST /v1/auth/google { idToken, nonce }`.
+3. The server verifies the token locally (`src/google.ts`, `jose`): RS256
+   signature against Google's JWKS (fetched from
+   `https://www.googleapis.com/oauth2/v3/certs` and cached), `iss`
+   (`accounts.google.com` or `https://accounts.google.com`), `aud` =
+   `GOOGLE_CLIENT_ID`, `exp` (30 s clock leeway), `email_verified === true`,
+   and `nonce` equal to the one sent. Only the rejection reason is logged.
+4. It creates the user by `google_sub` (or updates its email), deletes that
+   user's expired sessions, creates a session and returns
+   `{ ok, sessionToken, expiresAt, email }`.
+5. Every other `/v1/*` request sends `Authorization: Bearer <sessionToken>`.
+   `src/auth.ts` (the only place that resolves the user) looks the session up
+   by the token's SHA-256 with `expires_at > now`, joined with its user, in
+   one SELECT; no write per request.
+
+**Sessions:** the token is 32 random bytes (base64url, 43 chars); only its
+SHA-256 is stored. Lifetime `SESSION_TTL_DAYS` (30). One user may have several
+sessions (several browsers). `POST /v1/auth/logout` deletes the current one.
+Expired sessions are deleted when that user signs in again.
+
+**Dev token (optional):** if `DEV_AUTH_TOKEN` is set (≥ 32 chars) and the
+bearer token is not a valid session, a timing-safe match maps the request to
+the `'dev'` user (used by `scripts/smoke.mjs`). Unset = disabled. It will be
+removed from Render after step 4. Generate one with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
 ## Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `OPENAI_API_KEY` | — (required) | Server's OpenAI key. Use a dedicated project with a monthly spend limit. |
-| `DEV_AUTH_TOKEN` | — (required, ≥ 32 chars) | Temporary shared bearer token until Google sign-in. |
+| `GOOGLE_CLIENT_ID` | — (required) | Google OAuth client ID ("Web application"); the `aud` every ID token must carry. Public; set in `render.yaml`. |
+| `SESSION_TTL_DAYS` | `30` | Session lifetime. |
+| `DEV_AUTH_TOKEN` | — (optional, ≥ 32 chars when set) | Shared test token mapped to the `'dev'` user. Unset = disabled. |
 | `DATABASE_URL` | — (required) | Postgres connection string. On Render it comes from the database. |
 | `DATABASE_SSL` | `false` | `true`: TLS with certificate check; `no-verify`: TLS without it. Render's internal URL needs none. |
 | `DATABASE_POOL_MAX` | `10` | Max Postgres connections per instance. |
@@ -120,13 +161,16 @@ Reasoning effort, output-token limits, OpenAI prices and quiz-set rules are in
 
 ## API
 
-All `/v1/*` endpoints except `/v1/config` need `Authorization: Bearer <token>`.
+All `/v1/*` endpoints except `/v1/config` and `/v1/auth/google` need
+`Authorization: Bearer <sessionToken>` (or the dev token, when enabled).
 Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 
 | Endpoint | Body | Success response |
 |---|---|---|
 | `GET /health` | — | `{ ok }` |
 | `GET /v1/config` | — | `{ ok, limits: { maxTranscriptChars, maxQuestionChars, maxAudioSeconds } }` |
+| `POST /v1/auth/google` (public) | `{ idToken, nonce }` (token ≤ 4096 chars, JWT shape; nonce 16–128 base64url chars; body ≤ 8 KB) | `{ ok, sessionToken, expiresAt, email }` |
+| `POST /v1/auth/logout` | — | `{ ok }` (deletes the current session; dev token: just `ok`) |
 | `POST /v1/transcribe` | raw WAV, `Content-Type: audio/wav` (mono, 16-bit PCM) | `{ ok, text, seconds }` |
 | `POST /v1/ask` | `{ question, transcript }` | `{ ok, answer }` |
 | `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
@@ -136,14 +180,15 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 
 | `errorKind` | HTTP | When |
 |---|---|---|
-| `unauthorized` | 401 | Missing or wrong token |
+| `unauthorized` | 401 | Missing, unknown or expired session token (and not the dev token) |
+| `invalid_google_token` | 401 | `/v1/auth/google`: the ID token failed verification (signature, issuer, audience, expiry, unverified email, nonce) |
 | `invalid_request` | 400 | Malformed body, missing or unknown fields |
 | `too_large` | 413 | Body over 1 MB, a field over its limit, audio chunk too long |
 | `unsupported_audio` | 400 | Not mono 16-bit PCM WAV |
 | `quota_exceeded` | 429 | Daily quota used up. Adds `quota: "audio" \| "ai_actions"` and `resetsAt` (next midnight, Israel time, ISO). |
 | `free_tier_paused` | 429 | Monthly free-tier budget spent. Adds `resetsAt` (1st of next month, Israel time). |
 | `quiz_set_invalid` | 409 | `quizSetId` unknown / another user's, expired, or all 5 questions used. Adds `reason: "not_found" \| "expired" \| "exhausted"`. |
-| `service_busy` | 503 | OpenAI rate-limited the server's account |
+| `service_busy` | 503 | OpenAI rate-limited the server's account; or, on `/v1/auth/google`, Google's keys could not be fetched |
 | `timeout` | 504 | OpenAI did not answer in time |
 | `upstream_failed` | 502 | Any other OpenAI failure, or malformed model output |
 
@@ -166,9 +211,11 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
    `render.yaml` (repo root): a web service (Frankfurt, `0.5c-512mb` =
    Starter) built from `server/`, and a Postgres 17 database (`0.1c-256mb` =
    Basic-256mb) reachable only from the service.
-2. Fill in the two prompted variables: `OPENAI_API_KEY` (the server's own
-   OpenAI project) and `DEV_AUTH_TOKEN` (a fresh random token, not the local
-   one). `DATABASE_URL` is set from the database automatically.
+2. Fill in the prompted variables: `OPENAI_API_KEY` (the server's own
+   OpenAI project) and, optionally, `DEV_AUTH_TOKEN` (a fresh random token,
+   not the local one; leave it out to disable dev auth). `DATABASE_URL` comes
+   from the database and `GOOGLE_CLIENT_ID` from `render.yaml`
+   automatically.
 3. Optional: to change the free-tier ceiling or the daily limits, add
    `FREE_TIER_MONTHLY_BUDGET_USD` (default 50), `FREE_DAILY_AUDIO_MINUTES` or
    `FREE_DAILY_AI_ACTIONS` in the service's Environment settings (they are not
@@ -176,8 +223,9 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 4. After the deploy, the log shows `migrations_done`, and
    `curl https://<service>.onrender.com/health` returns `{"ok":true}`.
 5. Smoke test against it: `SMOKE_URL=https://<service>.onrender.com` plus
-   `DEV_AUTH_TOKEN` set to the Render token (variables already in the
-   environment take precedence over `--env-file`), then
+   `DEV_AUTH_TOKEN` set to the Render token (or `SMOKE_TOKEN` set to a session
+   token from a real sign-in; variables already in the environment take
+   precedence over `--env-file`), then
    `node --env-file=.env scripts/smoke.mjs chunk.wav`.
 
 ## Layout
@@ -187,7 +235,8 @@ src/
   index.ts        entry point (config + database + migrations + OpenAI providers + listen)
   app.ts          Fastify app, error handling, route registration
   config.ts       environment variables and all limits
-  auth.ts         resolves the user (dev token → 'dev' user; Google sign-in replaces it)
+  auth.ts         resolves the user (session token → user; optional dev token → 'dev' user)
+  google.ts       Google ID-token verification (jose, cached JWKS; injectable for tests)
   quota.ts        daily quotas, free-tier ceiling, cost estimates
   time.ts         Israel-time day / month boundaries (DST-safe)
   db/             UsageStore interface, Postgres + in-memory stores, pool, migration runner
@@ -196,9 +245,10 @@ src/
   prompts.ts      prompts for every feature (moved from the extension)
   wav.ts          WAV header parsing / duration
   errors.ts       error response helpers
-  routes/         transcribe, chat features (ask, summary, quiz), usage
+  routes/         auth (Google sign-in, logout), transcribe, chat features (ask, summary, quiz), usage
 migrations/       plain SQL migrations, applied at startup
-test/             unit + route tests with fake providers and the in-memory store;
+test/             unit + route tests with fake providers, the in-memory store and a
+                  locally generated "Google" key pair (no calls to Google);
                   db.integration.test.ts runs only with TEST_DATABASE_URL
 scripts/smoke.mjs manual end-to-end check with a real key
 ```

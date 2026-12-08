@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { createHash, randomBytes } from "node:crypto";
 import { runMigrations } from "../src/db/migrate.js";
 import { PgUsageStore } from "../src/db/pgStore.js";
 import { createPool } from "../src/db/pool.js";
@@ -17,7 +18,7 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
 
     before(async () => {
         await pool!.query(
-            "DROP TABLE IF EXISTS quiz_sets, daily_usage, monthly_spend, users, schema_migrations CASCADE"
+            "DROP TABLE IF EXISTS sessions, quiz_sets, daily_usage, monthly_spend, users, schema_migrations CASCADE"
         );
     });
 
@@ -27,7 +28,7 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
 
     test("migrations apply cleanly, and a second run applies nothing", async () => {
         const first = await runMigrations(pool!);
-        assert.deepEqual(first, ["001_initial.sql"]);
+        assert.deepEqual(first, ["001_initial.sql", "002_sessions.sql"]);
 
         const second = await runMigrations(pool!);
         assert.deepEqual(second, []);
@@ -148,5 +149,87 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
             ok: false,
             reason: "not_found",
         });
+    });
+
+    const hash = () => createHash("sha256").update(randomBytes(32)).digest();
+
+    test("upsertGoogleUser creates once by google_sub and updates the email", async () => {
+        const a = await store!.upsertGoogleUser("google-1", "old@example.com");
+        const b = await store!.upsertGoogleUser("google-1", "new@example.com");
+        assert.equal(a.id, b.id);
+        assert.equal(b.plan, "free");
+
+        const { rows } = await pool!.query("SELECT email FROM users WHERE id = $1", [a.id]);
+        assert.equal(rows[0].email, "new@example.com");
+    });
+
+    test("session lookup returns the user until the session expires", async () => {
+        const user = await store!.upsertGoogleUser("google-session", "s@example.com");
+        const tokenHash = hash();
+        const now = new Date("2026-12-08T10:00:00Z");
+        const expiresAt = new Date("2026-12-09T10:00:00Z");
+
+        await store!.createSession(user.id, tokenHash, expiresAt, now);
+
+        assert.deepEqual(await store!.findSessionUser(tokenHash, now), { id: user.id, plan: "free" });
+        assert.equal(await store!.findSessionUser(hash(), now), null);
+        assert.equal(
+            await store!.findSessionUser(tokenHash, new Date(expiresAt.getTime() - 1)) !== null,
+            true
+        );
+        assert.equal(await store!.findSessionUser(tokenHash, expiresAt), null);
+
+        // Only the 32-byte hash is stored.
+        const { rows } = await pool!.query(
+            "SELECT octet_length(token_hash) AS len FROM sessions WHERE user_id = $1",
+            [user.id]
+        );
+        assert.deepEqual(rows, [{ len: 32 }]);
+
+        await store!.deleteSession(tokenHash);
+        assert.equal(await store!.findSessionUser(tokenHash, now), null);
+    });
+
+    test("a new session deletes only the user's expired sessions", async () => {
+        const user = await store!.upsertGoogleUser("google-cleanup", "c@example.com");
+        const other = await store!.upsertGoogleUser("google-cleanup-other", "o@example.com");
+        const t0 = new Date("2026-12-01T00:00:00Z");
+        const t1 = new Date("2026-12-02T00:00:00Z");
+        const later = new Date("2026-12-31T00:00:00Z");
+
+        await store!.createSession(user.id, hash(), t1, t0); // will be expired
+        await store!.createSession(user.id, hash(), later, t0); // still valid
+        await store!.createSession(other.id, hash(), t1, t0); // other user's, expired
+
+        await store!.createSession(user.id, hash(), later, new Date("2026-12-10T00:00:00Z"));
+
+        const count = async (id: string) =>
+            Number((await pool!.query("SELECT count(*) FROM sessions WHERE user_id = $1", [id])).rows[0].count);
+        assert.equal(await count(user.id), 2);
+        assert.equal(await count(other.id), 1);
+    });
+
+    test("token hashes are unique and must be 32 bytes", async () => {
+        const user = await store!.upsertGoogleUser("google-unique", "u@example.com");
+        const tokenHash = hash();
+        const now = new Date();
+        const expires = new Date(now.getTime() + 60_000);
+
+        await store!.createSession(user.id, tokenHash, expires, now);
+        await assert.rejects(store!.createSession(user.id, tokenHash, expires, now));
+        await assert.rejects(store!.createSession(user.id, Buffer.alloc(16), expires, now));
+    });
+
+    test("deleting a user deletes their sessions (cascade)", async () => {
+        const user = await store!.upsertGoogleUser("google-cascade", "x@example.com");
+        const tokenHash = hash();
+        const now = new Date();
+        await store!.createSession(user.id, tokenHash, new Date(now.getTime() + 60_000), now);
+
+        await pool!.query("DELETE FROM users WHERE id = $1", [user.id]);
+
+        assert.equal(await store!.findSessionUser(tokenHash, now), null);
+        const { rows } = await pool!.query("SELECT count(*) FROM sessions WHERE user_id = $1", [user.id]);
+        assert.equal(Number(rows[0].count), 0);
     });
 });

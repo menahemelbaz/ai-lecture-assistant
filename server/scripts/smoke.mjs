@@ -7,13 +7,16 @@
 // Usage (server running in another terminal with `npm run dev`):
 //   node --env-file=.env scripts/smoke.mjs <chunk.wav> [transcript.txt]
 //
+// Auth: SMOKE_TOKEN (a session token from a real sign-in) if set, otherwise
+// DEV_AUTH_TOKEN (only works while the server has dev auth enabled).
+//
 // Make a test chunk from any recording (ffmpeg):
 //   ffmpeg -i lecture.mp3 -ss 60 -t 5 -ac 1 -ar 16000 -c:a pcm_s16le chunk.wav
 
 import { readFile } from "node:fs/promises";
 
 const BASE_URL = process.env.SMOKE_URL || `http://localhost:${process.env.PORT || 3000}`;
-const TOKEN = process.env.DEV_AUTH_TOKEN;
+const TOKEN = process.env.SMOKE_TOKEN || process.env.DEV_AUTH_TOKEN;
 
 const [wavPath, transcriptPath] = process.argv.slice(2);
 

@@ -36,7 +36,15 @@ export interface ServerConfig {
     port: number;
     host: string;
     openaiApiKey: string;
-    devAuthToken: string;
+    // Optional shared test token mapped to the 'dev' user (smoke tests). null
+    // = dev auth disabled. To be removed from Render after step 4.
+    devAuthToken: string | null;
+    auth: {
+        // OAuth client ID (type "Web application") the extension signs in
+        // with; the `aud` every Google ID token must carry. Public value.
+        googleClientId: string;
+        sessionTtlMs: number;
+    };
     openaiTimeoutMs: number;
     database: {
         url: string;
@@ -79,6 +87,11 @@ export interface ServerConfig {
         // One audio chunk. 30 s of 16 kHz mono 16-bit PCM is ~960 KB.
         maxAudioBytes: number;
         maxAudioSeconds: number;
+        // POST /v1/auth/google. Google ID tokens are ~1-1.5 KB.
+        maxAuthBodyBytes: number;
+        maxIdTokenChars: number;
+        minNonceChars: number;
+        maxNonceChars: number;
     };
 }
 
@@ -169,9 +182,9 @@ function readRequired(env: NodeJS.ProcessEnv, name: string): string {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-    const devAuthToken = readRequired(env, "DEV_AUTH_TOKEN");
+    const devAuthToken = env.DEV_AUTH_TOKEN?.trim() || null;
 
-    if (devAuthToken.length < 32) {
+    if (devAuthToken !== null && devAuthToken.length < 32) {
         throw new Error("DEV_AUTH_TOKEN must be at least 32 characters long.");
     }
 
@@ -180,6 +193,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         host: env.HOST?.trim() || "0.0.0.0",
         openaiApiKey: readRequired(env, "OPENAI_API_KEY"),
         devAuthToken,
+        auth: {
+            googleClientId: readRequired(env, "GOOGLE_CLIENT_ID"),
+            sessionTtlMs: readInt(env, "SESSION_TTL_DAYS", 30) * 24 * 60 * 60 * 1000,
+        },
         openaiTimeoutMs: readInt(env, "OPENAI_TIMEOUT_MS", 60000),
         database: {
             url: readRequired(env, "DATABASE_URL"),
@@ -225,6 +242,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
             maxPreviousQuestionChars: 1000,
             maxAudioBytes: 1024 * 1024,
             maxAudioSeconds: readInt(env, "MAX_AUDIO_SECONDS", 30),
+            maxAuthBodyBytes: 8 * 1024,
+            maxIdTokenChars: 4096,
+            minNonceChars: 16,
+            maxNonceChars: 128,
         },
     };
 }

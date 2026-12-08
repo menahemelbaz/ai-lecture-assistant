@@ -4,10 +4,24 @@ import { AskLectureClient } from "./background/askLectureClient.js";
 import { QuizClient } from "./background/quizClient.js";
 import { RecordingController } from "./background/recordingController.js";
 import { ApiKeyStore } from "./background/apiKeyStore.js";
+import { ServerAuth } from "./background/serverAuth.js";
 
 const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentAccepted";
 
 const OFFSCREEN_DOCUMENT_URL = chrome.runtime.getURL("offscreen.html");
+
+const OPTIONS_PAGE_URL = chrome.runtime.getURL("dist/options/options.html");
+
+// Sign-in messages are accepted only from the extension's own options page,
+// never from content scripts (whose sender URL is the web page).
+function isFromOptionsPage(sender: chrome.runtime.MessageSender): boolean {
+  if (sender.id !== chrome.runtime.id || !sender.url) {
+    return false;
+  }
+
+  const url = new URL(sender.url);
+  return `${url.origin}${url.pathname}` === OPTIONS_PAGE_URL;
+}
 
 chrome.storage.local
   .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
@@ -222,6 +236,7 @@ chrome.runtime.onMessage.addListener(
         | QuizQuestionResponse
         | InternalCaptureResponse
         | ApiKeyResponse
+        | AuthResponse
     ) => void
   ) => {
     if (msg.target === "offscreen") {
@@ -258,6 +273,35 @@ chrome.runtime.onMessage.addListener(
         const apiKey = await ApiKeyStore.getApiKey();
 
         return { ok: true, apiKey };
+      }
+
+      // Google sign-in for the server (step 3 of the migration). The AI
+      // features still use the user's API key until step 4.
+      if (
+        msg &&
+        (msg.type === "AUTH_SIGN_IN" ||
+          msg.type === "AUTH_SIGN_OUT" ||
+          msg.type === "AUTH_STATUS")
+      ) {
+        if (!isFromOptionsPage(sender)) {
+          console.warn("Blocked an account request from outside the options page");
+
+          return {
+            ok: false,
+            errorKind: "not_allowed",
+            error: "Not allowed",
+          };
+        }
+
+        if (msg.type === "AUTH_SIGN_IN") {
+          return await ServerAuth.signIn();
+        }
+
+        if (msg.type === "AUTH_SIGN_OUT") {
+          return await ServerAuth.signOut();
+        }
+
+        return await ServerAuth.getStatus();
       }
 
       // Opens the extension options page on behalf of the content script,

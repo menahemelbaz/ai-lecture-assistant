@@ -1,14 +1,17 @@
 // Authentication: the single place that turns a request into a user.
 //
-// Temporary: one shared bearer token (DEV_AUTH_TOKEN) that maps to one test
-// user (users.google_sub = 'dev'). Step 3 replaces only the token check with
-// Google token verification and passes the Google `sub` to findOrCreateUser;
-// the routes keep reading request.user.
+// "Authorization: Bearer <token>" is resolved in this order:
+//   1. A session token (issued by POST /v1/auth/google): one SELECT finds the
+//      unexpired session by the token's SHA-256 and joins its user. No write
+//      per request.
+//   2. DEV_AUTH_TOKEN, only when configured: the shared test token maps to
+//      the 'dev' user (smoke tests). Unset = disabled.
+// Anything else is 401 unauthorized.
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { PlanName } from "./config.js";
-import type { UsageStore } from "./db/store.js";
+import type { StoredUser, UsageStore } from "./db/store.js";
 import { sendError } from "./errors.js";
 
 export interface AuthenticatedUser {
@@ -17,13 +20,31 @@ export interface AuthenticatedUser {
     plan: PlanName;
 }
 
+// How the request was authenticated; logout needs the session's hash.
+export type AuthMethod = { kind: "session"; tokenHash: Buffer } | { kind: "dev" };
+
 declare module "fastify" {
     interface FastifyRequest {
         user?: AuthenticatedUser;
+        authMethod?: AuthMethod;
     }
 }
 
 const DEV_GOOGLE_SUB = "dev";
+
+// Session tokens: 32 random bytes, base64url without padding (43 chars).
+const SESSION_TOKEN_BYTES = 32;
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export function newSessionToken(): string {
+    return randomBytes(SESSION_TOKEN_BYTES).toString("base64url");
+}
+
+// Only this hash is stored. The token is already 256 random bits, so a plain
+// SHA-256 (no salt, no slow hash) is enough.
+export function hashSessionToken(token: string): Buffer {
+    return createHash("sha256").update(token).digest();
+}
 
 // Hashing first gives equal-length buffers, so the comparison takes the same
 // time whatever the token's length or content.
@@ -41,19 +62,57 @@ function toPlan(value: string): PlanName {
     return KNOWN_PLANS.includes(value) ? (value as PlanName) : "free";
 }
 
-export function createAuthHook(devAuthToken: string, store: UsageStore) {
+export function toAuthenticatedUser(user: StoredUser): AuthenticatedUser {
+    return { id: user.id, plan: toPlan(user.plan) };
+}
+
+export function createAuthHook(options: {
+    devAuthToken: string | null;
+    store: UsageStore;
+    now: () => Date;
+}) {
+    const { devAuthToken, store, now } = options;
+    // The dev user is looked up once, not on every request.
+    let devUser: Promise<StoredUser> | null = null;
+
     return async function requireAuth(
         request: FastifyRequest,
         reply: FastifyReply
     ): Promise<void> {
         const header = request.headers.authorization ?? "";
-        const match = /^Bearer\s+(.+)$/i.exec(header);
+        const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
 
-        if (!match || !tokensMatch(match[1].trim(), devAuthToken)) {
+        if (!match) {
             return sendError(reply, 401, "unauthorized", "Sign-in required.");
         }
 
-        const user = await store.findOrCreateUser(DEV_GOOGLE_SUB);
-        request.user = { id: user.id, plan: toPlan(user.plan) };
+        const token = match[1];
+
+        if (SESSION_TOKEN_PATTERN.test(token)) {
+            const tokenHash = hashSessionToken(token);
+            const user = await store.findSessionUser(tokenHash, now());
+
+            if (user) {
+                request.user = toAuthenticatedUser(user);
+                request.authMethod = { kind: "session", tokenHash };
+                return;
+            }
+        }
+
+        if (devAuthToken !== null && tokensMatch(token, devAuthToken)) {
+            devUser ??= store.findOrCreateUser(DEV_GOOGLE_SUB);
+
+            try {
+                request.user = toAuthenticatedUser(await devUser);
+            } catch (err) {
+                devUser = null;
+                throw err;
+            }
+
+            request.authMethod = { kind: "dev" };
+            return;
+        }
+
+        return sendError(reply, 401, "unauthorized", "Sign-in required.");
     };
 }

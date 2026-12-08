@@ -8,7 +8,9 @@ import type { ServerConfig } from "./config.js";
 import type { UsageStore } from "./db/store.js";
 import { createAuthHook } from "./auth.js";
 import { sendError } from "./errors.js";
+import type { GoogleTokenVerifier } from "./google.js";
 import { QuotaService } from "./quota.js";
+import { googleSignInRoutes, logoutRoutes } from "./routes/auth.js";
 import { chatFeatureRoutes } from "./routes/chatFeatures.js";
 import { transcribeRoutes } from "./routes/transcribe.js";
 import { usageRoutes } from "./routes/usage.js";
@@ -17,6 +19,8 @@ export interface BuildAppOptions {
     config: ServerConfig;
     ai: AiProviders;
     store: UsageStore;
+    // Google ID-token verification; tests pass one backed by a local key.
+    googleVerifier: GoogleTokenVerifier;
     logger?: boolean;
     // Clock for quota days and quiz-set ages; tests pass a fixed one.
     now?: () => Date;
@@ -26,6 +30,7 @@ export function buildApp({
     config,
     ai,
     store,
+    googleVerifier,
     logger = true,
     now = () => new Date(),
 }: BuildAppOptions): FastifyInstance {
@@ -92,11 +97,18 @@ export function buildApp({
     }));
 
     const quota = new QuotaService(store, config, now);
-    const deps = { config, ai, store, quota };
+    const deps = { config, ai, store, quota, googleVerifier, now };
+
+    // Sign-in is public: it is how a client gets a session token.
+    app.register(googleSignInRoutes, deps);
 
     // Everything else under /v1 requires sign-in.
     app.register(async (secured) => {
-        secured.addHook("onRequest", createAuthHook(config.devAuthToken, store));
+        secured.addHook(
+            "onRequest",
+            createAuthHook({ devAuthToken: config.devAuthToken, store, now })
+        );
+        await secured.register(logoutRoutes, deps);
         await secured.register(transcribeRoutes, deps);
         await secured.register(chatFeatureRoutes, deps);
         await secured.register(usageRoutes, deps);

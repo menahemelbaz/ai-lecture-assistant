@@ -26,7 +26,10 @@ services:
       - key: OPENAI_API_KEY
         sync: false # entered in the Render dashboard
       - key: DEV_AUTH_TOKEN
-        sync: false # entered in the Render dashboard
+        sync: false # optional since step 3 (smoke tests only); remove after step 4
+      # Google OAuth client ID ("Web application"). Public, not a secret.
+      - key: GOOGLE_CLIENT_ID
+        value: 1053094188234-bcmjo0i892p3t6h4nmmed331bf508m4i.apps.googleusercontent.com
       # Quota and budget variables (FREE_TIER_MONTHLY_BUDGET_USD etc.) are not
       # listed here on purpose: the code defaults apply, and a value added in
       # the dashboard is not overwritten by a Blueprint sync.
