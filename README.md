@@ -71,3 +71,20 @@ The extension runs entirely on the client. It provides the user interface, coord
 Captured audio is transcribed by calling the OpenAI transcription API directly from the offscreen document. Summaries, chat answers, and practice questions are produced by calling the OpenAI chat API directly from the background service worker. All requests use the user's personal API key, and no lecture data passes through any intermediate server.
 
 The codebase is organized into modular components for content scripts, background logic, offscreen audio processing, transcript storage, and AI-powered learning features.
+## Testing sign-in locally (development)
+
+Google sign-in to the server (in progress, see `docs/server-plan.md`) is
+tested with the unpacked extension:
+
+1. Build: `npm run build` at the repo root.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load
+   unpacked** and select the repository folder (the one with
+   `manifest.json`).
+3. Because `manifest.json` contains the store item's `"key"`, the unpacked
+   build has the **same ID** as the Chrome Web Store version
+   (`cjjakhigegkmijjjjjiidgfgdnkaigei`); that is what makes Google's redirect
+   URI match. Remove or disable the store version in that Chrome profile
+   first, or use a separate Chrome profile.
+4. Open the extension's options page and click **Sign in with Google**.
+   While the Google app is in Testing mode, the account must be listed as a
+   test user in Google Auth Platform; other accounts are refused by Google.

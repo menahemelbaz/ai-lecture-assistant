@@ -1,11 +1,12 @@
 // Entry point: load configuration, connect to Postgres and apply migrations,
-// wire the OpenAI providers, start listening.
+// wire the OpenAI providers and the Google token verifier, start listening.
 
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { runMigrations } from "./db/migrate.js";
 import { PgUsageStore } from "./db/pgStore.js";
 import { createPool } from "./db/pool.js";
+import { createGoogleTokenVerifier } from "./google.js";
 import {
     createOpenAiChatProvider,
     createOpenAiTranscriptionProvider,
@@ -39,6 +40,7 @@ const app = buildApp({
         ),
     },
     store: new PgUsageStore(pool),
+    googleVerifier: createGoogleTokenVerifier({ clientId: config.auth.googleClientId }),
 });
 
 // Let in-flight requests finish when the platform stops the instance.

@@ -463,6 +463,98 @@ body {
     border-color: rgba(245, 138, 42, 0.45);
 }
 
+/* Account */
+.account-panel {
+    margin-bottom: 24px;
+}
+
+.account-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.account-desc {
+    margin-bottom: 20px;
+}
+
+.btn-google {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.btn-google svg {
+    background: #fff;
+    border-radius: 4px;
+    padding: 2px;
+    width: 22px;
+    height: 22px;
+}
+
+.btn-primary:disabled,
+.btn-ghost:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.account-email {
+    font-size: 14px;
+    color: var(--text-secondary);
+    margin-bottom: 16px;
+    overflow-wrap: anywhere;
+}
+
+.account-email strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.usage {
+    display: grid;
+    gap: 14px;
+    max-width: 520px;
+    margin-bottom: 16px;
+}
+
+.usage-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    margin-bottom: 6px;
+}
+
+.usage-label {
+    font-weight: 600;
+}
+
+.usage-value {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.usage-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--soft-peach);
+    overflow: hidden;
+}
+
+.usage-bar span {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--brand) 0%, var(--soft-amber) 100%);
+    transition: width 240ms ease;
+}
+
+.usage-bar span.is-full {
+    background: var(--danger);
+}
+
 /* Responsive */
 @media (max-width: 900px) {
     .layout {

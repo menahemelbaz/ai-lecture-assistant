@@ -52,13 +52,16 @@ rules below about the user's API key still apply to `src/`.
 - `src/background.ts` — background service worker entry point
 - `src/background/` — background-related modules, including the OpenAI clients
   (chat, ask, quiz, summary), transcript storage, and recording control
-- `src/config/` — the OpenAI REST client and API-key access
+- `src/config/` — the OpenAI REST client and API-key access; `server.ts` holds
+  the server URL and the Google OAuth client ID
+- `src/background/serverAuth.ts` — Google sign-in (launchWebAuthFlow) and the
+  server session token (stays in the background)
 - `src/content/` — scripts injected into web pages
 - `offscreen.html` — offscreen document HTML entry point
 - `src/offscreen.ts` — offscreen document TypeScript entry point
 - `src/offscreen/` — offscreen-related modules, including audio capture and
   direct Whisper transcription
-- `src/options/` — extension settings interface (API key management)
+- `src/options/` — extension settings interface (Google account, API key management)
 - `src/types.ts` — shared TypeScript types
 - `scripts/copy-assets.mjs` — copies static assets (.html, .css) into `dist/`
 - `style/` — stylesheets

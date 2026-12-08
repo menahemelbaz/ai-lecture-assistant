@@ -8,6 +8,8 @@ import type { AiErrorKind } from "./ai.js";
 
 export type ApiErrorKind =
     | "unauthorized"
+    // POST /v1/auth/google: the Google ID token failed verification (401).
+    | "invalid_google_token"
     | "invalid_request"
     | "too_large"
     | "unsupported_audio"

@@ -4,9 +4,11 @@ import type {
     ChatRequest,
     ChatUsage,
 } from "../src/ai.js";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
+import { createGoogleTokenVerifier, type GoogleTokenVerifier } from "../src/google.js";
 
 export const TEST_TOKEN = "t".repeat(40);
 
@@ -86,15 +88,65 @@ export function makeFakeAi(options: {
     };
 }
 
+export const TEST_GOOGLE_CLIENT_ID = "1234-test.apps.googleusercontent.com";
+
 export const TEST_ENV = {
     OPENAI_API_KEY: "sk-test",
     DEV_AUTH_TOKEN: TEST_TOKEN,
     DATABASE_URL: "postgres://unused-in-route-tests",
+    GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
 };
+
+// A locally generated key pair stands in for Google's signing keys: tests
+// never call Google.
+const googleKeyPair = await generateKeyPair("RS256");
+const googlePublicJwk = { ...(await exportJWK(googleKeyPair.publicKey)), kid: "test-key", alg: "RS256" };
+export const testGoogleKeys = createLocalJWKSet({ keys: [googlePublicJwk] });
+
+// A different key Google never published (bad-signature tests).
+export const strangerKey: CryptoKey = (await generateKeyPair("RS256")).privateKey;
+
+export interface IdTokenOptions {
+    sub?: string;
+    email?: string;
+    emailVerified?: unknown;
+    nonce?: string;
+    issuer?: string;
+    audience?: string;
+    // Seconds since the epoch; defaults: issued now, valid 1 hour.
+    issuedAt?: number;
+    expiresAt?: number;
+    signingKey?: CryptoKey;
+}
+
+// Signs an ID token shaped like Google's.
+export async function makeIdToken(options: IdTokenOptions = {}): Promise<string> {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const issuedAt = options.issuedAt ?? nowSeconds;
+
+    return new SignJWT({
+        email: options.email ?? "student@example.com",
+        email_verified: "emailVerified" in options ? options.emailVerified : true,
+        nonce: options.nonce ?? TEST_NONCE,
+    })
+        .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: "JWT" })
+        .setIssuer(options.issuer ?? "https://accounts.google.com")
+        .setAudience(options.audience ?? TEST_GOOGLE_CLIENT_ID)
+        .setSubject(options.sub ?? "109876543210")
+        .setIssuedAt(issuedAt)
+        .setExpirationTime(options.expiresAt ?? issuedAt + 3600)
+        .sign(options.signingKey ?? googleKeyPair.privateKey);
+}
+
+export const TEST_NONCE = "n0nce-abcdefghijklmnopqrstuvwxyz";
+
+export function makeTestGoogleVerifier(now?: () => Date): GoogleTokenVerifier {
+    return createGoogleTokenVerifier({ clientId: TEST_GOOGLE_CLIENT_ID, keys: testGoogleKeys, now });
+}
 
 export function makeApp(
     ai: FakeAi,
-    env: Record<string, string> = {},
+    env: Record<string, string | undefined> = {},
     options: { store?: MemoryUsageStore; now?: () => Date } = {}
 ) {
     const config = loadConfig({ ...TEST_ENV, ...env });
@@ -103,6 +155,7 @@ export function makeApp(
         config,
         ai,
         store: options.store ?? new MemoryUsageStore(),
+        googleVerifier: makeTestGoogleVerifier(options.now),
         now: options.now,
         logger: false,
     });

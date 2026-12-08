@@ -23,8 +23,22 @@ export type QuizQuestionSlot =
 
 export interface UsageStore {
     // Returns the user for an identity-provider subject, creating it on first
-    // sign-in (plan 'free').
+    // use (plan 'free'). Used for the 'dev' user of DEV_AUTH_TOKEN.
     findOrCreateUser(googleSub: string): Promise<StoredUser>;
+
+    // Google sign-in: creates the user on first sign-in, otherwise updates
+    // the email (it can change on Google's side). The google_sub is the key.
+    upsertGoogleUser(googleSub: string, email: string): Promise<StoredUser>;
+
+    // Stores a new session (only the token's SHA-256) and deletes the user's
+    // sessions that expired at or before `now`.
+    createSession(userId: string, tokenHash: Buffer, expiresAt: Date, now: Date): Promise<void>;
+
+    // The user of a session that is still valid at `now`, or null. One read,
+    // no write: runs on every authenticated request.
+    findSessionUser(tokenHash: Buffer, now: Date): Promise<StoredUser | null>;
+
+    deleteSession(tokenHash: Buffer): Promise<void>;
 
     // Adds `amount` to today's counter only if the result stays within
     // `limit`, atomically. Returns false (and changes nothing) otherwise.

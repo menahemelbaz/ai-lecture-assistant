@@ -15,6 +15,11 @@ interface DailyRow extends DailyUsage {
     estCostUsd: number;
 }
 
+interface SessionRow {
+    userId: string;
+    expiresAt: Date;
+}
+
 interface QuizSetRow {
     id: string;
     userId: string;
@@ -24,6 +29,8 @@ interface QuizSetRow {
 
 export class MemoryUsageStore implements UsageStore {
     readonly users = new Map<string, StoredUser>(); // by google_sub
+    readonly emails = new Map<string, string>(); // by users.id
+    readonly sessions = new Map<string, SessionRow>(); // by token hash (hex)
     readonly daily = new Map<string, DailyRow>(); // by `${userId}|${day}`
     readonly monthly = new Map<string, number>(); // by month
     readonly quizSets = new Map<string, QuizSetRow>();
@@ -49,6 +56,42 @@ export class MemoryUsageStore implements UsageStore {
         }
 
         return user;
+    }
+
+    async upsertGoogleUser(googleSub: string, email: string): Promise<StoredUser> {
+        const user = await this.findOrCreateUser(googleSub);
+        this.emails.set(user.id, email);
+        return user;
+    }
+
+    async createSession(userId: string, tokenHash: Buffer, expiresAt: Date, now: Date): Promise<void> {
+        for (const [hash, session] of this.sessions) {
+            if (session.userId === userId && session.expiresAt <= now) {
+                this.sessions.delete(hash);
+            }
+        }
+
+        this.sessions.set(tokenHash.toString("hex"), { userId, expiresAt });
+    }
+
+    async findSessionUser(tokenHash: Buffer, now: Date): Promise<StoredUser | null> {
+        const session = this.sessions.get(tokenHash.toString("hex"));
+
+        if (!session || session.expiresAt <= now) {
+            return null;
+        }
+
+        for (const user of this.users.values()) {
+            if (user.id === session.userId) {
+                return user;
+            }
+        }
+
+        return null;
+    }
+
+    async deleteSession(tokenHash: Buffer): Promise<void> {
+        this.sessions.delete(tokenHash.toString("hex"));
     }
 
     async reserve(

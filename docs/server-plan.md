@@ -23,7 +23,13 @@ owner's key, enforces quotas, and (later) sells subscriptions.
 
 1. **Billing:** the owner pays OpenAI. Free daily quota for everyone; a monthly
    subscription for more (payments come after launch).
-2. **Auth:** Google sign-in only.
+2. **Auth:** Google sign-in only, via `chrome.identity.launchWebAuthFlow`
+   with a Google OAuth client of type **Web application** (decided Dec 8,
+   step 3). Not `chrome.identity.getAuthToken`: it requires the user to be
+   signed in to the Chrome profile itself and is Chrome-only, while
+   launchWebAuthFlow shows a normal Google account picker and also works in
+   Edge and Brave. The server verifies the Google ID token and issues its own
+   30-day session token.
 3. **Bring-your-own-key:** removed completely from the extension.
 4. **Hosting:** Render (managed platform), Frankfurt region, paid instances from
    day one (the free tier sleeps and free Postgres expires). About $13/month:
@@ -104,8 +110,8 @@ To add: request rate limiting per user/IP (step 5).
 |---|---|---|
 | 1 | Server skeleton: endpoints, prompts, new models, limits, tests | ✅ done (Dec 2) — not yet run against the real OpenAI API |
 | 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, results below) | ✅ done (Dec 7) |
-| 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | code done, deploy pending |
-| 3 | Google sign-in: `identity` permission + OAuth client (Chrome extension type), server verifies Google tokens, replaces `DEV_AUTH_TOKEN` | todo |
+| 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | ✅ done, deployed Dec 8 (https://lecture-assistant-server.onrender.com), production smoke run OK |
+| 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | code done (Dec 8); deploys on merge (Render auto-deploy); needs a manual sign-in test with the unpacked extension |
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy | todo |
 | 5 | Privacy policy + store disclosures, version bump, store submission (by Jan 1) | todo |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture | — |
@@ -206,13 +212,71 @@ To add: request rate limiting per user/IP (step 5).
   transcript, then topic). Decision: leave it (≈ $0.005 per quiz set on a 1 h
   lecture) and keep `PROMPT_CACHE_KEY_ENABLED=true`.
 
+- **2026-12-08 deploy:** deployed via Render Blueprint "lecture-assistant"
+  (web service `lecture-assistant-server`, database `lecture-assistant-db`,
+  dedicated OpenAI project key) at
+  `https://lecture-assistant-server.onrender.com`. Production smoke run: HTTP
+  200 for every endpoint.
+
+### Step 3: Google sign-in
+
+**Public values** (not secrets; in the code and `render.yaml`):
+
+| What | Value |
+|---|---|
+| Web OAuth client ID | `1053094188234-bcmjo0i892p3t6h4nmmed331bf508m4i.apps.googleusercontent.com` |
+| Redirect URI registered in Google | `https://cjjakhigegkmijjjjjiidgfgdnkaigei.chromiumapp.org/` (= `chrome.identity.getRedirectURL()`) |
+| Chrome Web Store item ID | `cjjakhigegkmijjjjjiidgfgdnkaigei` |
+| Manifest `"key"` | the store item's public key; keeps the unpacked dev build on the same ID (so the redirect URI matches) |
+
+The Google app is in **Testing** mode: only listed test users can sign in.
+Moving it to production is part of step 5.
+
+**What was built:**
+
+- **Server:** `POST /v1/auth/google { idToken, nonce }` (public, body ≤ 8 KB,
+  token ≤ 4096 chars, nonce 16–128 chars). Local verification with `jose`
+  and Google's cached JWKS (`server/src/google.ts`, injectable so tests use a
+  local key pair): signature (RS256), `iss`, `aud` = `GOOGLE_CLIENT_ID`,
+  `exp`, `email_verified === true`, `nonce`. Failure: 401
+  `invalid_google_token` (only the reason is logged); Google's keys
+  unreachable: 503 `service_busy`. Success: user upserted by `google_sub`
+  (email updated), the user's expired sessions deleted, a session created;
+  returns `{ ok, sessionToken, expiresAt, email }`.
+- **Sessions** (migration `002_sessions.sql`): 32 random bytes (base64url);
+  only the SHA-256 is stored; 30 days (`SESSION_TTL_DAYS`). The auth hook
+  (`server/src/auth.ts`) resolves `Bearer <token>` with one SELECT (session by
+  hash, unexpired, JOIN users): no write per request (step 2's per-request
+  upsert is gone). `POST /v1/auth/logout` deletes the current session.
+- **Dev token:** `DEV_AUTH_TOKEN` is optional (unset = disabled; ≥ 32 chars
+  when set). The owner removes it from Render after step 4.
+  `scripts/smoke.mjs` also accepts `SMOKE_TOKEN` (a real session token).
+- **Extension:** `manifest.json` gets `"key"`, the `identity` permission and
+  the server host permission (`api.openai.com` stays until step 4; version
+  unchanged, development build only). `src/config/server.ts` (server URL,
+  client ID); `src/background/serverAuth.ts` (sign-in with nonce + state,
+  session in `chrome.storage.local`, sign-out, status with `/v1/usage`);
+  messages `AUTH_SIGN_IN` / `AUTH_SIGN_OUT` / `AUTH_STATUS`, accepted only
+  from the options page. Options page: "Account" section (Google sign-in,
+  email, today's usage, sign-out) above the unchanged API-key section. The AI
+  clients still use the user's API key (step 4 switches them).
+- **Not in step 3:** cleanup of expired sessions of users who never sign in
+  again (small; add a periodic delete if the table grows), rate limiting of
+  `/v1/auth/google` (step 5).
+
+**Testing sign-in locally:** see "Testing sign-in locally" in the root
+`README.md`.
+
 ## Things the owner does (outside the code)
 
 - OpenAI: a dedicated project for the server, its own API key, a budget alert.
   The key goes only into `server/.env` locally and Render's environment
   settings — never into chat, code or commits.
 - Render account connected to GitHub.
-- Google Cloud project + OAuth consent screen (before step 3).
+- Google Cloud project + OAuth consent screen + Web OAuth client (done for
+  step 3). Add every account that tests sign-in as a test user in Google
+  Auth Platform while the app is in Testing mode. Move the app to production
+  (verification of the consent screen) in step 5.
 - A domain for the server before store submission: the server URL becomes a
   host permission in `manifest.json`, and changing it later makes Chrome ask
   users for permission again.

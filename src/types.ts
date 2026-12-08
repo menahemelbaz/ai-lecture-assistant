@@ -17,6 +17,9 @@ type ExtensionMessageType =
   | "TRANSCRIPT_CHUNK"
   | "TRANSCRIPTION_ERROR"
   | "GET_API_KEY"
+  | "AUTH_SIGN_IN"
+  | "AUTH_SIGN_OUT"
+  | "AUTH_STATUS"
   | "START_TAB_CAPTURE_INTERNAL"
   | "PAUSE_TAB_CAPTURE_INTERNAL"
   | "RESUME_TAB_CAPTURE_INTERNAL"
@@ -99,6 +102,45 @@ interface InternalCaptureResponse {
 interface ApiKeyResponse {
   ok: boolean;
   apiKey?: string | null;
+  error?: string;
+}
+
+// Why a sign-in or account request to the server failed.
+// cancelled: the user closed the Google window; network: no answer from Google
+// or the server; google_error: Google returned an error instead of a token;
+// invalid_google_token: the server rejected the Google token; server_busy:
+// the server is temporarily unavailable; server_error: any other server
+// failure; not_allowed: the message did not come from the options page.
+type AuthErrorKind =
+  | "cancelled"
+  | "network"
+  | "google_error"
+  | "invalid_google_token"
+  | "server_busy"
+  | "server_error"
+  | "not_allowed";
+
+// Today's usage and limits as returned by the server's GET /v1/usage.
+interface ServerUsage {
+  plan: string;
+  day: string;
+  resetsAt: string;
+  audio: { usedSeconds: number; limitSeconds: number };
+  aiActions: { used: number; limit: number };
+  freeTierPaused: boolean;
+  freeTierResetsAt?: string;
+}
+
+// Response to AUTH_SIGN_IN, AUTH_SIGN_OUT and AUTH_STATUS (options page only).
+// The session token itself never leaves the background.
+interface AuthResponse {
+  ok: boolean;
+  signedIn?: boolean;
+  email?: string;
+  // AUTH_STATUS when signed in; absent if the usage request failed.
+  usage?: ServerUsage;
+  usageError?: string;
+  errorKind?: AuthErrorKind;
   error?: string;
 }
 
