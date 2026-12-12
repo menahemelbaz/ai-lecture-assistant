@@ -101,11 +101,35 @@ async function beginRecordingForTab(
   }
 }
 
+interface ResumeOptions {
+  // The user agreed to delete the current transcript for a new lecture.
+  confirmNewSession: boolean;
+  // Only continue the recorded lecture; never start a new session.
+  resumeOnly: boolean;
+  // When the video in the request started playing.
+  videoStartedAt: number;
+}
+
+// Stops recording when the tab plays a different lecture, so its audio never
+// reaches the current transcript. Capture stays paused until the user confirms
+// a new session or the original lecture plays again.
+async function pauseForDifferentLecture(
+  capture: CaptureRecord,
+  videoStartedAt: number
+): Promise<void> {
+  if (capture.status !== "recording") {
+    return;
+  }
+
+  await TabCaptureController.pauseTabCapturePath(videoStartedAt);
+  await CaptureStore.updateCaptureStatus("paused");
+}
+
 // Resumes audio capture for the armed tab and manages lecture-session changes.
 function resumeRecordingForTab(
   tabId: number,
   lectureContext: LectureContext,
-  confirmNewSession = false
+  options: ResumeOptions
 ): Promise<RecordingResponse> {
   return runRecordingOperation(async () => {
     const capture = await CaptureStore.getCaptureState();
@@ -128,13 +152,26 @@ function resumeRecordingForTab(
         lectureContext
       );
 
+    if (options.resumeOnly && !isCurrentLecture) {
+      if (currentSession) {
+        await pauseForDifferentLecture(capture, options.videoStartedAt);
+      }
+
+      return {
+        ok: false,
+        error: "This video is not the lecture being recorded",
+      };
+    }
+
     if (!currentSession) {
       await TranscriptStore.startNewTranscriptSession(
         tabId,
         lectureContext
       );
     } else if (!isCurrentLecture) {
-      if (TranscriptStore.hasTranscript() && !confirmNewSession) {
+      if (TranscriptStore.hasTranscript() && !options.confirmNewSession) {
+        await pauseForDifferentLecture(capture, options.videoStartedAt);
+
         return {
           ok: false,
           requiresSessionConfirmation: true,
@@ -143,26 +180,31 @@ function resumeRecordingForTab(
         };
       }
 
-      // Switching sessions: reset the transcript for the new lecture. Chunks
-      // from the previous session are rejected by appendTranscript's session
-      // id guard, so no socket teardown is needed.
+      // Switching sessions: reset the transcript for the new lecture. Late
+      // chunks of the previous session are rejected by appendTranscript.
       await TranscriptStore.startNewTranscriptSession(
         tabId,
         lectureContext
       );
     }
 
-    if (capture.status === "recording") {
+    const lectureSessionId = TranscriptStore.getCurrentSessionId();
+
+    if (lectureSessionId === null) {
       return {
-        ok: true,
-        info: "Tab capture already recording",
+        ok: false,
+        error: "No lecture session is active",
       };
     }
 
     try {
-      await TabCaptureController.resumeTabCapturePath();
+      // Sent even when already recording: the lecture may have changed, and
+      // audio must be tagged with the session it belongs to.
+      await TabCaptureController.resumeTabCapturePath(lectureSessionId);
 
-      await CaptureStore.updateCaptureStatus("recording");
+      if (capture.status !== "recording") {
+        await CaptureStore.updateCaptureStatus("recording");
+      }
 
       return {
         ok: true,

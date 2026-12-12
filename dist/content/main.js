@@ -60,13 +60,21 @@ function dismissCaptureError() {
         banner.remove();
     }
 }
-// Shows a persistent banner describing a transcription problem. The banner
-// stays until the user dismisses it, and offers a shortcut to the options page.
-function showCaptureError(message) {
+// The options page holds sign-in and today's usage. Content scripts cannot open
+// it themselves, so the background does.
+function openOptionsPage() {
+    chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" }, () => {
+        void chrome.runtime.lastError;
+    });
+}
+// Builds the banner shared by capture errors and notices. It stays until the
+// user dismisses it; `action` adds a button under the text.
+function showCaptureBanner(message, kind, action) {
     // Reuse a single banner element so repeated errors don't stack.
     dismissCaptureError();
     const banner = document.createElement("div");
     banner.id = "lecture-capture-error";
+    banner.dataset.kind = kind;
     const icon = document.createElement("span");
     icon.className = "lecture-error-icon";
     icon.setAttribute("aria-hidden", "true");
@@ -76,17 +84,15 @@ function showCaptureError(message) {
     const text = document.createElement("p");
     text.className = "lecture-error-text";
     text.textContent = message;
-    const settingsButton = document.createElement("button");
-    settingsButton.className = "lecture-error-action";
-    settingsButton.type = "button";
-    settingsButton.textContent = "Open settings";
-    settingsButton.addEventListener("click", () => {
-        chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" }, () => {
-            void chrome.runtime.lastError;
-        });
-    });
     body.appendChild(text);
-    body.appendChild(settingsButton);
+    if (action) {
+        const actionButton = document.createElement("button");
+        actionButton.className = "lecture-error-action";
+        actionButton.type = "button";
+        actionButton.textContent = action.label;
+        actionButton.addEventListener("click", action.onClick);
+        body.appendChild(actionButton);
+    }
     const closeButton = document.createElement("button");
     closeButton.className = "lecture-error-close";
     closeButton.type = "button";
@@ -98,12 +104,33 @@ function showCaptureError(message) {
     banner.appendChild(closeButton);
     document.body.appendChild(banner);
 }
+// Describes a transcription problem, with a shortcut to the options page.
+function showCaptureError(message, errorKind) {
+    showCaptureBanner(message, "error", {
+        label: errorKind === "not_signed_in" ? "Sign in with Google" : "Open settings",
+        onClick: openOptionsPage,
+    });
+}
+// Information about capture that is not a problem to fix in the settings.
+function showCaptureNotice(message) {
+    showCaptureBanner(message, "notice");
+}
+// Removes a notice that no longer applies; errors stay until dismissed.
+function dismissCaptureNotice() {
+    const banner = document.getElementById("lecture-capture-error");
+    if (banner?.dataset.kind === "notice") {
+        banner.remove();
+    }
+}
 // Exposes content-script UI controls to the extension message handlers.
 window.ContentUI = {
     showExtensionButtons,
     hideExtensionButtons,
     hasVideo,
     showCaptureError,
+    showCaptureNotice,
+    dismissCaptureNotice,
+    openOptionsPage,
 };
 // Pauses background capture when the restored page has no active playback.
 function alignCaptureToPausedVideo() {
@@ -125,10 +152,11 @@ function restoreActiveState() {
         const video = findVideoElement();
         // Continue an active playback session or pause capture until playback resumes.
         if (video && !video.paused && !video.ended) {
-            Manager.markVideoAsUserStarted(video);
+            Manager.continueRestoredPlayback(video);
         }
         else {
             alignCaptureToPausedVideo();
+            Manager.waitForRecordedLecture();
         }
     });
 }
@@ -139,6 +167,7 @@ function detectVideo() {
         return;
     }
     attachRecordingListeners(video);
+    Manager.checkLectureChange(video);
 }
 // Detect a video already present when the content script loads.
 detectVideo();

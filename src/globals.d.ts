@@ -22,6 +22,7 @@ interface Window {
 
   Controller: {
     setPlaybackState(playing: boolean): void;
+    setCaptureHeld(held: boolean): void;
     syncPlaybackState(): void;
     repositionPanelsNearMainButton(): void;
     keepPanelsInsideViewport(): void;
@@ -39,8 +40,9 @@ interface Window {
     openQuizPanel(): void;
     setQuizStatus(text: string): void;
     loadQuizTopics(): void;
-    renderQuizTopics(topics: string[]): void;
-    startQuizSet(topic: string): void;
+    renderQuizTopics(topics: string[], quizSetId: string): void;
+    startQuizSet(topic: string, quizSetId: string): void;
+    startNewQuizSet(topic: string): void;
     loadNextQuizQuestion(): Promise<void>;
     renderQuizQuestion(question: string, options: QuizOption[]): void;
     revealQuizAnswer(
@@ -52,7 +54,7 @@ interface Window {
     createSummaryPanel(): HTMLDivElement;
     toggleSummaryPanel(): void;
     generateSummary(): void;
-    renderSummary(html: string): void;
+    renderSummary(html: string, generatedAt: Date): void;
     renderMathInto(target: HTMLElement, raw: string): void;
     renderMathInHtml(html: string): string;
     printSummaryHtml(html: string): Promise<void>;
@@ -61,7 +63,9 @@ interface Window {
 
   Manager: {
     setupExtension(): Promise<void>;
-    markVideoAsUserStarted(video: HTMLVideoElement): void;
+    continueRestoredPlayback(video: HTMLVideoElement): void;
+    waitForRecordedLecture(): void;
+    checkLectureChange(video: HTMLVideoElement): void;
     startRecordingOnPlay(video: HTMLVideoElement): void;
     stopRecordingOnPause(video: HTMLVideoElement): void;
   };
@@ -70,7 +74,10 @@ interface Window {
     showExtensionButtons(): void;
     hideExtensionButtons(): void;
     hasVideo(): boolean;
-    showCaptureError(message: string): void;
+    showCaptureError(message: string, errorKind?: ServerErrorKind): void;
+    showCaptureNotice(message: string): void;
+    dismissCaptureNotice(): void;
+    openOptionsPage(): void;
   };
 }
 

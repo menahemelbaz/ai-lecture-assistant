@@ -1,16 +1,84 @@
-const API_KEY_STORAGE_KEY = "openaiApiKey";
-const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentAccepted";
+import { formatResetTime } from "../background/errorMessages.js";
 
-// How long the primary button shows the "Saved ✓" confirmation.
-const SAVED_FEEDBACK_MS = 1600;
+// Consent to sending lecture data through the extension's server. The
+// background reads the same key and stops capture when it is removed.
+const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
 
-/**
- * Show a status message with a success or error style.
- */
-function showStatus(message: string, kind: "success" | "error"): void {
-    const status = document.getElementById(
-        "status-message"
-    ) as HTMLParagraphElement | null;
+// What is still missing before the extension can be used (null: not known yet).
+let isSignedIn: boolean | null = null;
+let hasConsent: boolean | null = null;
+
+// Sign-in and consent are independent; the hint names whichever is missing.
+function updateSetupHint(): void {
+    const hint = document.getElementById("setup-hint");
+
+    if (!hint || isSignedIn === null || hasConsent === null) {
+        return;
+    }
+
+    let text = "";
+
+    if (!isSignedIn && !hasConsent) {
+        text = "To get started, sign in with Google and accept the privacy terms below.";
+    } else if (!isSignedIn) {
+        text = "One more step: sign in with Google.";
+    } else if (!hasConsent) {
+        text = "One more step: accept the privacy terms below.";
+    }
+
+    hint.textContent = text;
+    hint.hidden = text === "";
+}
+
+// ---- Privacy consent ----
+
+function showPrivacyStatus(message: string, kind: "success" | "error" | null): void {
+    showStatus("privacy-status", message, kind);
+}
+
+async function loadConsent(checkbox: HTMLInputElement): Promise<void> {
+    try {
+        const result = await chrome.storage.local.get(PRIVACY_CONSENT_STORAGE_KEY);
+        hasConsent = result[PRIVACY_CONSENT_STORAGE_KEY] === true;
+        checkbox.checked = hasConsent;
+        updateSetupHint();
+    } catch (err) {
+        console.error("Error loading privacy consent:", err);
+        showPrivacyStatus("Error loading the privacy setting.", "error");
+    }
+}
+
+async function saveConsent(checkbox: HTMLInputElement): Promise<void> {
+    const accepted = checkbox.checked;
+
+    try {
+        if (accepted) {
+            await chrome.storage.local.set({ [PRIVACY_CONSENT_STORAGE_KEY]: true });
+        } else {
+            await chrome.storage.local.remove(PRIVACY_CONSENT_STORAGE_KEY);
+        }
+
+        hasConsent = accepted;
+        updateSetupHint();
+        showPrivacyStatus(
+            accepted
+                ? "Privacy terms accepted."
+                : "Consent withdrawn. Any active lecture capture was stopped.",
+            accepted ? "success" : null
+        );
+    } catch (err) {
+        console.error("Error updating privacy consent:", err);
+        checkbox.checked = !accepted;
+        showPrivacyStatus("Error updating privacy consent.", "error");
+    }
+}
+
+function showStatus(
+    elementId: string,
+    message: string,
+    kind: "success" | "error" | null
+): void {
+    const status = document.getElementById(elementId);
 
     if (!status) {
         return;
@@ -18,176 +86,10 @@ function showStatus(message: string, kind: "success" | "error"): void {
 
     status.textContent = message;
     status.classList.remove("success", "error");
-    status.classList.add(kind);
-}
 
-/**
- * Reflect whether a key is currently saved: the header connection badge, the
- * primary button label, and whether the Remove button is shown at all.
- */
-function reflectKeyPresence(isSet: boolean): void {
-    const badge = document.getElementById("connection-badge");
-    if (badge) {
-        badge.textContent = isSet ? "Connected" : "Not connected";
-        badge.classList.toggle("is-connected", isSet);
+    if (kind) {
+        status.classList.add(kind);
     }
-
-    const saveButton = document.getElementById("save-button");
-    if (saveButton && !saveButton.classList.contains("is-saved")) {
-        saveButton.textContent = isSet ? "Update key" : "Save API key";
-    }
-
-    const clearButton = document.getElementById(
-        "clear-button"
-    ) as HTMLButtonElement | null;
-
-    if (clearButton) {
-        clearButton.hidden = !isSet;
-    }
-}
-
-/**
- * Briefly show a "Saved ✓" confirmation on the primary button, then restore it.
- */
-function flashSaved(): void {
-    const saveButton = document.getElementById("save-button");
-
-    if (!saveButton) {
-        return;
-    }
-
-    saveButton.classList.add("is-saved");
-    saveButton.textContent = "Saved ✓";
-
-    setTimeout(() => {
-        saveButton.classList.remove("is-saved");
-        saveButton.textContent = "Update key";
-    }, SAVED_FEEDBACK_MS);
-}
-
-/**
- * Basic shape check: OpenAI keys start with "sk-". This is a format check only,
- * not a validity check against the API.
- */
-function looksLikeApiKey(value: string): boolean {
-    return value.startsWith("sk-") && value.length > 20;
-}
-
-/**
- * Load the saved key and privacy-consent state when the page opens.
- */
-async function loadSavedKey(): Promise<void> {
-    try {
-        const result = await chrome.storage.local.get([
-            API_KEY_STORAGE_KEY,
-            PRIVACY_CONSENT_STORAGE_KEY,
-        ]);
-
-        const savedKey = result[API_KEY_STORAGE_KEY];
-        const isSet = typeof savedKey === "string" && savedKey.length > 0;
-
-        const input = document.getElementById(
-            "api-key-input"
-        ) as HTMLInputElement | null;
-
-        if (input && isSet) {
-            input.value = savedKey;
-        }
-
-        const consentCheckbox = document.getElementById(
-            "privacy-consent"
-        ) as HTMLInputElement | null;
-
-        if (consentCheckbox) {
-            consentCheckbox.checked =
-                result[PRIVACY_CONSENT_STORAGE_KEY] === true;
-        }
-
-        reflectKeyPresence(isSet);
-    } catch (err) {
-        console.error("Error loading saved settings:", err);
-    }
-}
-
-/**
- * Save the entered key after privacy consent has been accepted.
- */
-async function saveKey(): Promise<void> {
-    const input = document.getElementById(
-        "api-key-input"
-    ) as HTMLInputElement;
-
-    const consentCheckbox = document.getElementById(
-        "privacy-consent"
-    ) as HTMLInputElement | null;
-
-    const key = input.value.trim();
-
-    if (!consentCheckbox?.checked) {
-        showStatus(
-            "Please review and accept the privacy disclosure before saving.",
-            "error"
-        );
-        return;
-    }
-
-    if (!key) {
-        showStatus("Please enter a key.", "error");
-        return;
-    }
-
-    if (!looksLikeApiKey(key)) {
-        showStatus(
-            "This does not look like a valid key. OpenAI keys start with sk-.",
-            "error"
-        );
-        return;
-    }
-
-    try {
-        await chrome.storage.local.set({
-            [API_KEY_STORAGE_KEY]: key,
-            [PRIVACY_CONSENT_STORAGE_KEY]: true,
-        });
-
-        showStatus("API key saved successfully.", "success");
-        reflectKeyPresence(true);
-        flashSaved();
-    } catch (err) {
-        console.error("Error saving key:", err);
-        showStatus("Error saving the key.", "error");
-    }
-}
-
-/**
- * Remove the saved key.
- */
-async function clearKey(): Promise<void> {
-    try {
-        await chrome.storage.local.remove(API_KEY_STORAGE_KEY);
-
-        const input = document.getElementById(
-            "api-key-input"
-        ) as HTMLInputElement;
-
-        input.value = "";
-        showStatus("API key removed.", "success");
-        reflectKeyPresence(false);
-    } catch (err) {
-        console.error("Error clearing key:", err);
-        showStatus("Error removing the key.", "error");
-    }
-}
-
-/**
- * Toggle showing the key as plain text.
- */
-function toggleVisibility(): void {
-    const input = document.getElementById(
-        "api-key-input"
-    ) as HTMLInputElement;
-
-    input.type = input.type === "password" ? "text" : "password";
 }
 
 // ---- Account (Google sign-in for the server) ----
@@ -215,18 +117,7 @@ function sendAuthMessage(
 }
 
 function showAccountStatus(message: string, kind: "success" | "error" | null): void {
-    const status = document.getElementById("account-status");
-
-    if (!status) {
-        return;
-    }
-
-    status.textContent = message;
-    status.classList.remove("success", "error");
-
-    if (kind) {
-        status.classList.add(kind);
-    }
+    showStatus("account-status", message, kind);
 }
 
 function formatMinutes(seconds: number): string {
@@ -244,20 +135,6 @@ function setBar(id: string, used: number, limit: number): void {
     const ratio = limit > 0 ? Math.min(1, used / limit) : 1;
     bar.style.width = `${Math.round(ratio * 100)}%`;
     bar.classList.toggle("is-full", ratio >= 1);
-}
-
-function formatResetTime(iso: string): string {
-    const date = new Date(iso);
-
-    if (Number.isNaN(date.getTime())) {
-        return "";
-    }
-
-    return date.toLocaleString(undefined, {
-        weekday: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-    });
 }
 
 function renderUsage(usage: ServerUsage | undefined, usageError: string | undefined): void {
@@ -296,8 +173,11 @@ function renderUsage(usage: ServerUsage | undefined, usageError: string | undefi
     const reset = document.getElementById("usage-reset");
     if (reset) {
         const resetAt = formatResetTime(usage.resetsAt);
+        const freeTierResetAt = formatResetTime(usage.freeTierResetsAt);
         reset.textContent = usage.freeTierPaused
-            ? "The free tier is paused for this month because of high demand."
+            ? `The free service has reached its limit for this month. It will be available again ${
+                  freeTierResetAt ?? "next month"
+              }.`
             : resetAt
               ? `Resets ${resetAt} (midnight Israel time).`
               : "";
@@ -306,6 +186,8 @@ function renderUsage(usage: ServerUsage | undefined, usageError: string | undefi
 
 function renderAccount(response: AuthResponse): void {
     const signedIn = response.ok && response.signedIn === true;
+    isSignedIn = signedIn;
+    updateSetupHint();
 
     const badge = document.getElementById("account-badge");
     if (badge) {
@@ -407,61 +289,15 @@ async function signOut(): Promise<void> {
     }
 }
 
-// Wire up the page.
-document.addEventListener("DOMContentLoaded", () => {
-    loadSavedKey();
-    void refreshAccount();
+// Wire up the page (module scripts run after the document is parsed).
+void refreshAccount();
 
-    document.getElementById("sign-in-button")?.addEventListener("click", () => void signIn());
-    document.getElementById("sign-out-button")?.addEventListener("click", () => void signOut());
+document.getElementById("sign-in-button")?.addEventListener("click", () => void signIn());
+document.getElementById("sign-out-button")?.addEventListener("click", () => void signOut());
 
-    const saveButton = document.getElementById("save-button");
-    const clearButton = document.getElementById("clear-button");
-    const toggleButton = document.getElementById("toggle-visibility");
+const consentCheckbox = document.getElementById("privacy-consent");
 
-    const consentCheckbox = document.getElementById(
-        "privacy-consent"
-    ) as HTMLInputElement | null;
-
-    saveButton?.addEventListener("click", saveKey);
-    clearButton?.addEventListener("click", clearKey);
-    toggleButton?.addEventListener("click", toggleVisibility);
-
-    consentCheckbox?.addEventListener("change", async () => {
-        try {
-            if (consentCheckbox.checked) {
-                await chrome.storage.local.set({
-                    [PRIVACY_CONSENT_STORAGE_KEY]: true,
-                });
-
-                showStatus(
-                    "Privacy disclosure accepted. You can now save your API key.",
-                    "success"
-                );
-                return;
-            }
-
-            await chrome.storage.local.remove([
-                PRIVACY_CONSENT_STORAGE_KEY,
-                API_KEY_STORAGE_KEY,
-            ]);
-
-            const input = document.getElementById(
-                "api-key-input"
-            ) as HTMLInputElement | null;
-
-            if (input) {
-                input.value = "";
-            }
-
-            reflectKeyPresence(false);
-            showStatus(
-                "Privacy consent withdrawn. AI features are disabled.",
-                "error"
-            );
-        } catch (err) {
-            console.error("Error updating privacy consent:", err);
-            showStatus("Error updating privacy consent.", "error");
-        }
-    });
-});
+if (consentCheckbox instanceof HTMLInputElement) {
+    void loadConsent(consentCheckbox);
+    consentCheckbox.addEventListener("change", () => void saveConsent(consentCheckbox));
+}

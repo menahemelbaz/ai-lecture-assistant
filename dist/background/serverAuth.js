@@ -15,6 +15,7 @@
 //
 // Never logged: the ID token, the session token, the email.
 import { GOOGLE_AUTH_URL, GOOGLE_CLIENT_ID, SERVER_BASE_URL } from "../config/server.js";
+import { fingerprintToken } from "../config/tokenFingerprint.js";
 const SESSION_STORAGE_KEY = "serverSession";
 const REQUEST_TIMEOUT_MS = 20000;
 function fail(errorKind, error) {
@@ -36,19 +37,47 @@ function isStoredSession(value) {
         typeof v.expiresAt === "string" &&
         typeof v.email === "string");
 }
-async function clearSession() {
-    await chrome.storage.local.remove(SESSION_STORAGE_KEY);
+// Serializes writes to the stored session, so "clear it if it is still this
+// token" cannot interleave with a new sign-in.
+let sessionWrites = Promise.resolve();
+function runSessionWrite(write) {
+    const result = sessionWrites.then(write);
+    sessionWrites = result.catch(() => { });
+    return result;
+}
+async function readStoredSession() {
+    const result = await chrome.storage.local.get(SESSION_STORAGE_KEY);
+    const session = result[SESSION_STORAGE_KEY];
+    return isStoredSession(session) ? session : null;
+}
+function saveSession(session) {
+    return runSessionWrite(() => chrome.storage.local.set({ [SESSION_STORAGE_KEY]: session }));
+}
+// Clears the session only if it still holds this token: a late 401 for an old
+// token must not erase a newer sign-in.
+function clearSessionIfToken(token) {
+    return runSessionWrite(async () => {
+        if ((await readStoredSession())?.sessionToken === token) {
+            await chrome.storage.local.remove(SESSION_STORAGE_KEY);
+        }
+    });
+}
+// The same for the offscreen document, which reports only the token's hash.
+async function clearSessionIfFingerprint(fingerprint) {
+    const session = await readStoredSession();
+    if (session && (await fingerprintToken(session.sessionToken)) === fingerprint) {
+        await clearSessionIfToken(session.sessionToken);
+    }
 }
 // The stored session, or null when there is none or it has expired.
 async function getSession() {
-    const result = await chrome.storage.local.get(SESSION_STORAGE_KEY);
-    const session = result[SESSION_STORAGE_KEY];
-    if (!isStoredSession(session)) {
+    const session = await readStoredSession();
+    if (!session) {
         return null;
     }
     const expiresAt = Date.parse(session.expiresAt);
     if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-        await clearSession();
+        await clearSessionIfToken(session.sessionToken);
         return null;
     }
     return session;
@@ -160,7 +189,7 @@ async function signIn() {
     if (!isStoredSession(session)) {
         return fail("server_error", "The server returned an unexpected sign-in response.");
     }
-    await chrome.storage.local.set({ [SESSION_STORAGE_KEY]: session });
+    await saveSession(session);
     return { ok: true, signedIn: true, email: session.email };
 }
 // Ends the session on the server (best effort), then forgets it locally.
@@ -175,8 +204,8 @@ async function signOut() {
             // Local sign-out still happens; the server session expires on its own.
             console.warn("Server logout did not complete; signing out locally.");
         }
+        await clearSessionIfToken(session.sessionToken);
     }
-    await clearSession();
     return { ok: true, signedIn: false };
 }
 // Sign-in state plus today's usage from GET /v1/usage.
@@ -200,7 +229,7 @@ async function getStatus() {
     // The server no longer knows the session (signed out elsewhere, expired,
     // or removed): treat the user as signed out.
     if (response.status === 401) {
-        await clearSession();
+        await clearSessionIfToken(session.sessionToken);
         return { ok: true, signedIn: false };
     }
     const body = (await response.json().catch(() => null));
@@ -220,4 +249,6 @@ export const ServerAuth = {
     signOut,
     getSession,
     getStatus,
+    clearSessionIfToken,
+    clearSessionIfFingerprint,
 };

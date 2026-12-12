@@ -10,7 +10,7 @@ It captures lecture audio while the user watches a recorded video, builds a tran
 
 The extension provides tools for generating printable lecture summaries, asking questions based on the active transcript, and practicing lecture topics with immediate feedback.
 
-All AI features run directly against the user's personal OpenAI API key from within the extension — the project no longer requires a backend server.
+Users sign in with Google. The AI features run through the project's own server (`server/`), so no OpenAI API key is needed.
 
 ## Features
 
@@ -20,9 +20,7 @@ All AI features run directly against the user's personal OpenAI API key from wit
 
 ## Configuration
 
-The extension settings page allows users to add, update, or remove their personal OpenAI API key. The key is stored locally in Chrome extension storage and is used only for direct requests to OpenAI. On first install, the settings page opens automatically so the user can add their key before using the extension.
-
-<img src="assets/api-key-settings.png" alt="OpenAI API Key Settings" width="800">
+The settings page opens on first install. To use the extension, the user signs in with Google and accepts the privacy terms. The page also shows today's usage: transcription minutes, AI actions, and when they reset.
 
 ## Screenshots
 
@@ -62,19 +60,20 @@ The practice interface generates questions from lecture topics and provides imme
 * Chrome `tabCapture`
 * Offscreen Documents
 * Web Audio API
-* OpenAI API (Whisper transcription and chat models)
+* Node.js, Fastify and PostgreSQL server that calls the OpenAI API (see `server/README.md`)
 
 ## Architecture
 
-The extension runs entirely on the client. It provides the user interface, coordinates tab-audio capture, manages lecture sessions, transcribes audio, and generates transcript-based study tools.
+The extension provides the user interface, coordinates tab-audio capture, and manages lecture sessions. The transcript is stored locally in the browser.
 
-Captured audio is transcribed by calling the OpenAI transcription API directly from the offscreen document. Summaries, chat answers, and practice questions are produced by calling the OpenAI chat API directly from the background service worker. All requests use the user's personal API key, and no lecture data passes through any intermediate server.
+The offscreen document records audio in chunks of up to 30 seconds and sends them to the server for transcription. Chat answers, summaries, and practice questions are requested from the server together with the transcript. The server calls OpenAI, enforces daily quotas, and does not store audio or transcripts.
 
 The codebase is organized into modular components for content scripts, background logic, offscreen audio processing, transcript storage, and AI-powered learning features.
+
 ## Testing sign-in locally (development)
 
-Google sign-in to the server (in progress, see `docs/server-plan.md`) is
-tested with the unpacked extension:
+The server-based version is not in the Chrome Web Store yet (see
+`docs/server-plan.md`). Test it with the unpacked extension:
 
 1. Build: `npm run build` at the repo root.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load

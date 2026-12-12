@@ -17,7 +17,6 @@
     "identity"
   ],
   "host_permissions": [
-    "https://api.openai.com/*",
     "https://lecture-assistant-server.onrender.com/*"
   ],
   "background": {

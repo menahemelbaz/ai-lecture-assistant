@@ -167,7 +167,7 @@ async function startNewTranscriptSession(
 // Appends transcript text only when it belongs to the active lecture session.
 async function appendTranscript(
   text: string,
-  expectedSessionId?: string
+  lectureSessionId: string | undefined
 ): Promise<void> {
   const trimmedText = text.trim();
 
@@ -182,11 +182,9 @@ async function appendTranscript(
     return;
   }
 
-  // Reject chunks created for a lecture session that is no longer active.
-  if (
-    expectedSessionId !== undefined &&
-    expectedSessionId !== currentSession.id
-  ) {
+  // Reject chunks recorded for a lecture session that is no longer active, and
+  // chunks that do not say which session they belong to.
+  if (lectureSessionId !== currentSession.id) {
     console.warn(
       "Dropping transcript chunk from a session that is no longer active."
     );
@@ -225,12 +223,8 @@ function getChatHistory(): ChatExchange[] {
   return chatHistory;
 }
 
-// Loads persisted chunks when necessary and combines them into one transcript.
-async function getFullTranscript(): Promise<string> {
-  if (transcriptChunks.length === 0) {
-    await loadTranscriptState();
-  }
-
+// The background loads the persisted state once, before it handles any message.
+function getFullTranscript(): string {
   return transcriptChunks.join(" ").trim();
 }
 

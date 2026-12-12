@@ -3,7 +3,21 @@
 const CLICK_TO_VIDEO_EVENT = 2000;
 // Delays pause handling to ignore brief playback interruptions.
 const PAUSE_CONFIRMATION = 1000;
+// How long after playback began it still counts as the start of a new video.
+const NEW_VIDEO_WINDOW = 10000;
+const DIFFERENT_LECTURE_NOTICE = "Transcription is paused because this video is a different lecture. " +
+    "It continues when you return to the original lecture.";
 let lastClickTime = 0;
+// Capture waits for the recorded lecture: the tab shows a different one, or
+// the page was just loaded. Playback then resumes capture without a click, but
+// only if the background recognizes the recorded lecture.
+let waitingForRecordedLecture = false;
+// The video whose audio is being recorded.
+let recordedVideo = null;
+// The YouTube video id sent with the last start request.
+let lastRequestedVideoId = null;
+// When each video element began playing its current source.
+const playbackStartTimes = new WeakMap();
 const videosWithPlayListener = new WeakSet();
 const videosWithPauseListener = new WeakSet();
 const videosStartedAfterUserClick = new WeakSet();
@@ -31,16 +45,48 @@ function getLectureContext(video) {
             : null,
     };
 }
+// YouTube changes the video without a page load, and the address may change
+// only after the new video is already playing.
+function getYouTubeId() {
+    const isYouTube = /(^|\.)youtube\.com$/.test(window.location.hostname);
+    return isYouTube
+        ? new URLSearchParams(window.location.search).get("v")
+        : null;
+}
+// When the current video started, for discarding audio recorded since then. A
+// start long ago belongs to a lecture already being recorded, so only now is
+// it known to be a different one.
+function getVideoStartTime(video) {
+    const now = Date.now();
+    const startedAt = playbackStartTimes.get(video) ?? now;
+    return now - startedAt <= NEW_VIDEO_WINDOW ? startedAt : now;
+}
+function setWaitingForRecordedLecture(waiting) {
+    waitingForRecordedLecture = waiting;
+    Controller.setCaptureHeld(waiting);
+}
+// A page can replace the recorded video with a new element that plays by
+// itself. Its audio would be recorded, so it is treated like user playback.
+function replacesRecordedVideo(video) {
+    return (recordedVideo !== null &&
+        recordedVideo !== video &&
+        (!recordedVideo.isConnected || recordedVideo.ended));
+}
 // Requests recording while preventing duplicate requests for the same video.
-function requestRecordingStart(video, confirmNewSession = false) {
+// With `resumeOnly` the user is never asked anything: capture continues if this
+// is the recorded lecture and otherwise stays paused.
+function requestRecordingStart(video, { confirmNewSession = false, resumeOnly = false } = {}) {
     if (videosWithPendingStartRequest.has(video)) {
         return;
     }
     videosWithPendingStartRequest.add(video);
+    lastRequestedVideoId = getYouTubeId();
     chrome.runtime.sendMessage({
         type: "START_RECORDING",
         lectureContext: getLectureContext(video),
         confirmNewSession,
+        resumeOnly,
+        videoStartedAt: getVideoStartTime(video),
     }, (response) => {
         videosWithPendingStartRequest.delete(video);
         if (chrome.runtime.lastError) {
@@ -48,16 +94,25 @@ function requestRecordingStart(video, confirmNewSession = false) {
             videosStartedAfterUserClick.delete(video);
             return;
         }
+        if (response?.ok) {
+            recordedVideo = video;
+            videosStartedAfterUserClick.add(video);
+            setWaitingForRecordedLecture(false);
+            ContentUI.dismissCaptureNotice();
+        }
         if (response?.requiresSessionConfirmation) {
-            const confirmed = window.confirm("A new lecture was detected.\n\n" +
+            // The background has already paused capture.
+            setWaitingForRecordedLecture(true);
+            const confirmed = window.confirm("A new lecture was detected. Transcription is paused.\n\n" +
                 "Starting a new session will permanently delete " +
                 "the current transcript.\n\n" +
                 "Do you want to continue?");
             if (confirmed) {
-                requestRecordingStart(video, true);
+                requestRecordingStart(video, { confirmNewSession: true });
             }
             else {
                 videosStartedAfterUserClick.delete(video);
+                ContentUI.showCaptureNotice(DIFFERENT_LECTURE_NOTICE);
             }
             return;
         }
@@ -110,6 +165,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return true;
     }
     if (message.type === "CAPTURE_DISARMED") {
+        recordedVideo = null;
+        setWaitingForRecordedLecture(false);
         ContentUI.hideExtensionButtons();
         sendResponse({
             ok: true,
@@ -121,7 +178,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     // background sends a ready-to-show message; display it to the user.
     if (message.type === "CAPTURE_ERROR") {
         if (message.text) {
-            ContentUI.showCaptureError(message.text);
+            ContentUI.showCaptureError(message.text, message.errorKind);
         }
         sendResponse({
             ok: true,
@@ -136,9 +193,33 @@ window.Manager = {
         Buttons.createButtons();
         Controller.onClick();
     },
-    // Marks restored playback as user-started without sending another start request.
-    markVideoAsUserStarted(video) {
+    // The page was reloaded or changed while its video is already playing. Ask
+    // the background: it may be a different lecture than the one recorded.
+    continueRestoredPlayback(video) {
         videosStartedAfterUserClick.add(video);
+        requestRecordingStart(video);
+    },
+    // After a page load: continue by itself if the recorded lecture plays.
+    waitForRecordedLecture() {
+        setWaitingForRecordedLecture(true);
+    },
+    // Called on page changes: notices a YouTube video switch whose address
+    // changed only after playback had already started.
+    checkLectureChange(video) {
+        const videoId = getYouTubeId();
+        if (videoId === null ||
+            lastRequestedVideoId === null ||
+            videoId === lastRequestedVideoId ||
+            video.paused ||
+            video.ended) {
+            return;
+        }
+        if (waitingForRecordedLecture) {
+            requestRecordingStart(video, { resumeOnly: true });
+        }
+        else if (videosStartedAfterUserClick.has(video)) {
+            requestRecordingStart(video);
+        }
     },
     startRecordingOnPlay(video) {
         // Prevent multiple playing listeners from being attached to the same video.
@@ -146,11 +227,22 @@ window.Manager = {
             return;
         }
         videosWithPlayListener.add(video);
+        // A new source in the same element is a new playback start.
+        video.addEventListener("loadstart", () => {
+            playbackStartTimes.delete(video);
+        });
         // Start recording only after playback initiated by a recent user action.
         video.addEventListener("playing", () => {
+            if (!playbackStartTimes.has(video)) {
+                playbackStartTimes.set(video, Date.now());
+            }
             const wasAlreadyStartedByUser = videosStartedAfterUserClick.has(video);
             if (!wasAlreadyStartedByUser) {
-                if (!didUserClickRecently()) {
+                if (!didUserClickRecently() && !replacesRecordedVideo(video)) {
+                    if (waitingForRecordedLecture) {
+                        requestRecordingStart(video, { resumeOnly: true });
+                        return;
+                    }
                     console.log("Ignoring playing event because no recent user click was detected.");
                     return;
                 }

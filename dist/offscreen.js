@@ -1,4 +1,6 @@
 import { AudioCaptureController } from "./offscreen/audioCaptureController.js";
+import { ServerApi } from "./offscreen/serverApi.js";
+import { StreamUploader } from "./offscreen/streamUploader.js";
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message.target !== "offscreen") {
         return;
@@ -15,16 +17,39 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             return { ok: true };
         }
         if (message.type === "PAUSE_TAB_CAPTURE_INTERNAL") {
-            await AudioCaptureController.pauseTabCapture();
+            if (typeof message.discardAudioSince === "number") {
+                AudioCaptureController.holdTabCapture(message.discardAudioSince);
+            }
+            else {
+                AudioCaptureController.pauseTabCapture();
+            }
             return { ok: true };
         }
         if (message.type === "RESUME_TAB_CAPTURE_INTERNAL") {
-            await AudioCaptureController.resumeTabCapture();
+            if (!message.lectureSessionId) {
+                return {
+                    ok: false,
+                    error: "Missing lecture session id",
+                };
+            }
+            await AudioCaptureController.resumeTabCapture(message.lectureSessionId);
             return { ok: true };
         }
         if (message.type === "STOP_TAB_CAPTURE_INTERNAL") {
             await AudioCaptureController.stopTabCapture();
             return { ok: true };
+        }
+        if (message.type === "FLUSH_AUDIO_INTERNAL") {
+            await AudioCaptureController.flushPendingAudio();
+            return { ok: true };
+        }
+        if (message.type === "ACCOUNT_CHANGED_INTERNAL") {
+            StreamUploader.clearUploadBlock();
+            return { ok: true };
+        }
+        // Runs here because the service worker cannot wait this long for a fetch.
+        if (message.type === "GENERATE_SUMMARY_INTERNAL") {
+            return await ServerApi.summary(message.transcript ?? "");
         }
         return {
             ok: false,
