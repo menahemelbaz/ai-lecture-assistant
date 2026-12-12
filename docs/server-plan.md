@@ -15,7 +15,7 @@ owner's key, enforces quotas, and (later) sells subscriptions.
 
 | Date | What |
 |---|---|
-| **Jan 1, 2027** | Checkpoint: the server-based extension version must be submitted to the Chrome Web Store. If not, ship a client-only release that only swaps the models (names are hard-coded in `src/background/askLectureClient.ts`, `quizClient.ts`, `summaryClient.ts`, `src/offscreen/streamUploader.ts`). |
+| **Jan 1, 2027** | Checkpoint: the server-based extension version must be submitted to the Chrome Web Store. If not, ship a client-only release that only swaps the models. Step 4 removed the direct OpenAI code, so that release must start from the commit before step 4 (names are hard-coded there in `src/background/askLectureClient.ts`, `quizClient.ts`, `summaryClient.ts`, `src/offscreen/streamUploader.ts`). |
 | **Jan 14, 2027** | OpenAI shuts down `gpt-4o-mini-2024-07-18` (used by the published 1.1.0). Replacement: `gpt-6-luna`. |
 | **Feb 26, 2027** | OpenAI shuts down `whisper-1` and `gpt-4o-mini-transcribe`. Replacement: `gpt-transcribe` / `gpt-live-transcribe`. |
 
@@ -111,9 +111,9 @@ To add: request rate limiting per user/IP (step 5).
 | 1 | Server skeleton: endpoints, prompts, new models, limits, tests | ✅ done (Dec 2) — not yet run against the real OpenAI API |
 | 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, results below) | ✅ done (Dec 7) |
 | 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | ✅ done, deployed Dec 8 (https://lecture-assistant-server.onrender.com), production smoke run OK |
-| 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | code done (Dec 8); deploys on merge (Render auto-deploy); needs a manual sign-in test with the unpacked extension |
-| 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy | todo |
-| 5 | Privacy policy + store disclosures, version bump, store submission (by Jan 1) | todo |
+| 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | ✅ done, manual sign-in test passed Dec 10, 2026 |
+| 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | code done (Dec 11), needs manual test |
+| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), version bump, store submission (by Jan 1) | todo |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture | — |
 
 ### Step 1b checklist (first real run)
@@ -266,6 +266,72 @@ Moving it to production is part of step 5.
 
 **Testing sign-in locally:** see "Testing sign-in locally" in the root
 `README.md`.
+
+### Step 4: what was built
+
+- **Server client** (`src/config/serverClient.ts`): used by the background and
+  the offscreen document, each with its own way to read the session token. It
+  validates every response and never throws. Local error kinds next to the
+  server's own: `not_signed_in`, `network`, `request_failed`. Timeouts: 75 s for
+  transcribe and summary, 28 s for the rest. Ask, summary and quiz are never
+  retried automatically.
+- **Session token:** the offscreen document requests it per call
+  (`GET_SESSION_TOKEN`, offscreen sender only). On a 401 it reports only the
+  token's SHA-256 (`SESSION_REJECTED`); the session is cleared only if it still
+  holds that token.
+- **Summary:** fetched in the offscreen document, because Chrome stops a service
+  worker whose fetch takes over 30 s. It therefore needs an active capture.
+- **Audio:** chunks of 117 × 4096 samples (29.95 s, 958,508 bytes) at 16 kHz;
+  at other sample rates the 30 s and 1 MiB limits both apply. Uploads are
+  sequential with 2 retries (2 s, 6 s) and at most 10 waiting chunks. Used-up
+  quota stops uploads until `resetsAt`, or until another account signs in.
+- **Lecture sessions:** audio is tagged with the session id when it is buffered.
+  A lecture change or a stop discards unsent audio. Late transcripts, answers
+  and summaries of a previous lecture are rejected.
+- **Different lecture while recording:** capture pauses before the user is
+  asked, and audio buffered since the new video started is dropped. Earlier
+  audio of the recorded lecture is held. Confirming starts a new session (old
+  transcript and held audio deleted). Declining shows a notice; capture resumes
+  by itself when the original lecture plays again (`resumeOnly` start request,
+  which never asks and never starts a session). Also detected: a YouTube
+  address that changes after playback began, a page that replaces the recorded
+  video element, and a page load with another video already playing. Another
+  video that plays by itself next to the recorded one is ignored (it may be an
+  ad or a preview).
+- **Before ask, summary and quiz topics:** buffered audio (≥ 3 s) is transcribed
+  first, waiting at most 5 s.
+- **Long lectures:** decision 12 is implemented: the most recent part is sent,
+  cut at a word boundary, using the limits from `GET /v1/config`.
+- **Quiz:** `quizSetId` is sent with every question. "New questions" starts a new
+  set (one more action). Reopening the panel does not request topics again.
+- **Signed out in the quiz or summary panel:** the sign-in prompt also has "Try
+  again", which repeats the request after signing in.
+- **Worker restarts:** with 30 s chunks the service worker is often stopped
+  between chunks, so handlers wait for the stored transcript to load, and the
+  "banner already shown" state is in `chrome.storage.session`.
+- **Consent and sign-in:** both are required to start capture. The consent has a
+  new key (`privacyConsentServerV1`) because the data flow changed; withdrawing
+  it stops an active capture. The old API key and consent are deleted on update.
+
+**Manual test checklist** (unpacked build, see the root `README.md`):
+
+- [ ] Signed out or no consent: the toolbar icon opens the options page.
+- [ ] A lecture longer than 2 minutes: text arrives in order, also while the
+      service worker is inactive.
+- [ ] Chat, summary (over 30 s if possible) and a full quiz, then "New questions".
+- [ ] YouTube, switch to another video while recording, and confirm: the old
+      transcript is cleared and only the new video is transcribed.
+- [ ] The same, but decline: the notice appears, the panels show "Paused", and no
+      text from the new video is added. Return to the first video: the notice
+      disappears and transcription continues without a question.
+- [ ] The same on a course site that is not YouTube, and with autoplay to the
+      next video.
+- [ ] An ad in the middle of a YouTube lecture does not trigger the question.
+- [ ] Signed out, open the quiz and the summary: sign in from the prompt, return
+      to the tab, click "Try again": it works without reopening the panel.
+- [ ] Sign out while recording: one sign-in banner; sign in again: it resumes.
+- [ ] Withdraw consent while recording: capture stops.
+- [ ] Low quota: the messages and the reset time are correct.
 
 ## Things the owner does (outside the code)
 

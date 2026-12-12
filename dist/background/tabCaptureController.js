@@ -48,34 +48,110 @@ async function startTabCapturePath(tabId) {
         throw new Error(response.error || "Failed to start offscreen tab capture");
     }
 }
-async function pauseTabCapturePath() {
+// With `discardAudioSince`, audio buffered from that time on is dropped: it
+// belongs to another video, not to the lecture being recorded.
+async function pauseTabCapturePath(discardAudioSince) {
     const response = await sendRuntimeMessage({
         type: "PAUSE_TAB_CAPTURE_INTERNAL",
         target: "offscreen",
+        discardAudioSince,
     });
     if (!response.ok) {
         throw new Error(response.error || "Failed to pause offscreen tab capture");
     }
 }
-async function resumeTabCapturePath() {
+// Starts (or continues) recording audio for a lecture session. Safe to send
+// while already recording: the offscreen document only switches to the new
+// session id and drops audio of the previous lecture.
+async function resumeTabCapturePath(lectureSessionId) {
     const response = await sendRuntimeMessage({
         type: "RESUME_TAB_CAPTURE_INTERNAL",
         target: "offscreen",
+        lectureSessionId,
     });
     if (!response.ok) {
         throw new Error(response.error || "Failed to resume offscreen tab capture");
     }
 }
-// Stops audio capture before releasing the offscreen document.
+// Stops audio capture and releases the offscreen document. The document is
+// closed even when it does not answer, so capture can never outlive a stop.
 async function stopTabCapturePath() {
-    const response = await sendRuntimeMessage({
-        type: "STOP_TAB_CAPTURE_INTERNAL",
-        target: "offscreen",
-    });
-    if (!response.ok) {
-        throw new Error(response.error || "Failed to stop offscreen tab capture");
+    try {
+        const response = await sendRuntimeMessage({
+            type: "STOP_TAB_CAPTURE_INTERNAL",
+            target: "offscreen",
+        });
+        if (!response.ok) {
+            throw new Error(response.error || "Failed to stop offscreen tab capture");
+        }
     }
-    await closeOffscreenDocumentIfOpen();
+    finally {
+        await closeOffscreenDocumentIfOpen();
+    }
+}
+// Upper bound for transcribing buffered audio before an AI request.
+const FLUSH_TIMEOUT_MS = 5000;
+// Sends the buffered audio for transcription and waits for pending uploads, so
+// the next AI request covers what was just said. Best effort: it returns after
+// at most FLUSH_TIMEOUT_MS and never throws.
+async function flushPendingAudio() {
+    const flush = async () => {
+        if (await hasOffscreenDocument()) {
+            await sendRuntimeMessage({
+                type: "FLUSH_AUDIO_INTERNAL",
+                target: "offscreen",
+            });
+        }
+    };
+    let timeoutId;
+    const timeout = new Promise((resolve) => {
+        timeoutId = setTimeout(resolve, FLUSH_TIMEOUT_MS);
+    });
+    try {
+        await Promise.race([flush(), timeout]);
+    }
+    catch (error) {
+        console.warn("Could not flush buffered audio:", error);
+    }
+    finally {
+        clearTimeout(timeoutId);
+    }
+}
+// Runs the summary request in the offscreen document: it can take over 30 s,
+// and Chrome terminates a service worker whose fetch takes that long.
+// Returns null when there is no offscreen document (capture is not active), or
+// when it was closed before the summary arrived.
+async function requestSummary(transcript) {
+    if (!(await hasOffscreenDocument())) {
+        return null;
+    }
+    try {
+        const result = await sendRuntimeMessage({
+            type: "GENERATE_SUMMARY_INTERNAL",
+            target: "offscreen",
+            transcript,
+        });
+        return result ?? null;
+    }
+    catch (error) {
+        console.warn("The offscreen document did not return a summary:", error);
+        return null;
+    }
+}
+// Tells the offscreen document that the user signed in or out, so a quota
+// reached by the previous account no longer holds back uploads.
+async function notifyAccountChanged() {
+    try {
+        if (await hasOffscreenDocument()) {
+            await sendRuntimeMessage({
+                type: "ACCOUNT_CHANGED_INTERNAL",
+                target: "offscreen",
+            });
+        }
+    }
+    catch (error) {
+        console.warn("Could not notify the offscreen document:", error);
+    }
 }
 export const TabCaptureController = {
     hasOffscreenDocument,
@@ -83,4 +159,7 @@ export const TabCaptureController = {
     pauseTabCapturePath,
     resumeTabCapturePath,
     stopTabCapturePath,
+    flushPendingAudio,
+    requestSummary,
+    notifyAccountChanged,
 };

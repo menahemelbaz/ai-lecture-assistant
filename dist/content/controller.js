@@ -20,11 +20,19 @@ const CHAT_SUGGESTIONS = [
 let quizSession = null;
 // Incremented on every quiz screen change so late responses are ignored.
 let quizRequestToken = 0;
+// Whether topics are loading or on screen. Every topics request costs an AI
+// action, so reopening the panel must not send another one.
+let quizTopicsActive = false;
 // The last generated summary, kept while its panel exists.
-let cachedSummaryHtml = null;
+let cachedSummary = null;
 let summaryRequestPending = false;
+// Incremented when the lecture or the panel changes, so a late summary of the
+// previous lecture is ignored.
+let summaryRequestToken = 0;
 // Whether the lecture video is currently playing (drives the status pills).
 let lecturePlaying = false;
+// Capture is paused although a video may play: it is a different lecture.
+let captureHeld = false;
 function getLogoUrl() {
     return chrome.runtime.getURL("images/logo.png");
 }
@@ -197,9 +205,10 @@ function togglePanel(panel) {
     return true;
 }
 function updateStatusElements() {
-    const label = lecturePlaying ? "Transcribing" : "Paused";
+    const transcribing = lecturePlaying && !captureHeld;
+    const label = transcribing ? "Transcribing" : "Paused";
     document.querySelectorAll(".la-panel .la-status").forEach((status) => {
-        status.classList.toggle("is-paused", !lecturePlaying);
+        status.classList.toggle("is-paused", !transcribing);
         const text = status.querySelector(".la-status-text");
         if (text) {
             text.textContent = label;
@@ -207,7 +216,7 @@ function updateStatusElements() {
     });
     document
         .getElementById("wrapper-main-button")
-        ?.classList.toggle("is-recording", lecturePlaying);
+        ?.classList.toggle("is-recording", transcribing);
 }
 // Small helper for building elements with a class and optional text.
 function el(tag, className, text) {
@@ -236,8 +245,41 @@ function makeButton(className, label, icon) {
     }
     return button;
 }
+function retryAction(onClick) {
+    return { label: "Try again", icon: "retry", onClick };
+}
+const SIGN_IN_ACTION = {
+    label: "Sign in with Google",
+    onClick: () => ContentUI.openOptionsPage(),
+};
+// The buttons that fit a failed request. Retrying cannot help with a used-up
+// quota. A signed-out user signs in on the options page, then retries here.
+function actionsForError(errorKind, retry) {
+    switch (errorKind) {
+        case "not_signed_in":
+            return [SIGN_IN_ACTION, retryAction(retry)];
+        case "quota_exceeded":
+        case "free_tier_paused":
+            return [];
+        case "quiz_set_invalid":
+            return [
+                {
+                    label: "Start a new quiz",
+                    icon: "quiz",
+                    onClick: () => Controller.loadQuizTopics(),
+                },
+            ];
+        default:
+            return [retryAction(retry)];
+    }
+}
+function makeActionButton(action) {
+    const button = makeButton("la-button la-button-secondary la-button-small", action.label, action.icon ? { name: action.icon, position: "start" } : undefined);
+    button.addEventListener("click", action.onClick);
+    return button;
+}
 // Renders a centered loading, error or info message into a panel body.
-function renderStatus(target, kind, message, retry) {
+function renderStatus(target, kind, message, ...actions) {
     target.textContent = "";
     const box = el("div", `la-state la-state-${kind}`);
     if (kind === "loading") {
@@ -249,13 +291,8 @@ function renderStatus(target, kind, message, retry) {
     const text = el("p", "la-state-text", message);
     text.dir = "auto";
     box.appendChild(text);
-    if (retry) {
-        const button = makeButton("la-button la-button-secondary la-button-small", retry.label, {
-            name: "retry",
-            position: "start",
-        });
-        button.addEventListener("click", retry.onClick);
-        box.appendChild(button);
+    for (const action of actions) {
+        box.appendChild(makeActionButton(action));
     }
     target.appendChild(box);
 }
@@ -298,7 +335,7 @@ function renderChatWelcome(container) {
     container.appendChild(welcome);
 }
 // Fills an assistant card with the final answer (or an error message).
-function fillAssistantMessage(message, text, isError = false) {
+function fillAssistantMessage(message, text, isError = false, action) {
     const content = message.querySelector(".la-answer-content");
     if (!content) {
         return;
@@ -307,6 +344,11 @@ function fillAssistantMessage(message, text, isError = false) {
     message.classList.toggle("is-error", isError);
     if (isError) {
         content.textContent = text;
+        if (action) {
+            const row = el("div", "la-answer-actions");
+            row.appendChild(makeActionButton(action));
+            message.appendChild(row);
+        }
         return;
     }
     Controller.renderMathInto(content, text);
@@ -348,9 +390,14 @@ function setQuizFooter(...buttons) {
         footer.replaceChildren(...buttons);
     }
 }
-function requestQuizQuestion(topic, previousQuestions) {
+function requestQuizQuestion(session) {
     return new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: "QUIZ_QUESTION", topic, previousQuestions }, (response) => {
+        chrome.runtime.sendMessage({
+            type: "QUIZ_QUESTION",
+            quizSetId: session.quizSetId,
+            topic: session.topic,
+            previousQuestions: [...session.previousQuestions],
+        }, (response) => {
             if (chrome.runtime.lastError) {
                 resolve({ ok: false, error: "Connection error. Please try again." });
                 return;
@@ -358,6 +405,55 @@ function requestQuizQuestion(topic, previousQuestions) {
             resolve(response || { ok: false, error: "No response was received." });
         });
     });
+}
+// Sends QUIZ_TOPICS, which starts a new practice set on the server. The
+// callback is skipped when the quiz screen changed in the meantime.
+function requestQuizTopics(loadingText, onResponse) {
+    const body = getQuizBody();
+    if (!body) {
+        return;
+    }
+    quizSession = null;
+    quizTopicsActive = true;
+    const token = ++quizRequestToken;
+    setQuizFooter();
+    renderStatus(body, "loading", loadingText);
+    chrome.runtime.sendMessage({ type: "QUIZ_TOPICS" }, (response) => {
+        const failed = !!chrome.runtime.lastError;
+        if (token !== quizRequestToken) {
+            return;
+        }
+        onResponse(body, failed || !response
+            ? { ok: false, error: "Connection error. Please try again." }
+            : response);
+    });
+}
+// Shows why a practice set could not be started. Returns false when it could.
+function renderQuizStartProblem(body, response, retry) {
+    if (!response.ok) {
+        quizTopicsActive = false;
+        renderStatus(body, "error", response.error || "Error loading topics.", ...actionsForError(response.errorKind, retry));
+        return true;
+    }
+    if (!response.enoughContent || !response.topics?.length || !response.quizSetId) {
+        quizTopicsActive = false;
+        renderStatus(body, "info", "There is not enough lecture content to practice yet. Keep watching and try again soon.", retryAction(retry));
+        return true;
+    }
+    return false;
+}
+// Called when the quiz panel opens: keeps an unfinished set or the topics on
+// screen, and otherwise loads what is missing.
+function ensureQuizContent() {
+    if (quizSession) {
+        if (quizSession.failed) {
+            Controller.loadNextQuizQuestion();
+        }
+        return;
+    }
+    if (!quizTopicsActive) {
+        Controller.loadQuizTopics();
+    }
 }
 function buildScoreRing(correct, total) {
     const radius = 52;
@@ -393,6 +489,17 @@ function setSummaryExportEnabled(enabled) {
         exportButton.disabled = !enabled;
     }
 }
+// Offered when regenerating fails and there is nothing to retry.
+function previousSummaryAction() {
+    const summary = cachedSummary;
+    return summary
+        ? {
+            label: "Show previous summary",
+            icon: "summary",
+            onClick: () => Controller.renderSummary(summary.html, summary.generatedAt),
+        }
+        : undefined;
+}
 // Moves punctuation that directly follows display math ("$$...$$.") inside
 // the math, so it is not left alone on its own line after the block.
 function attachPunctuationToDisplayMath(text) {
@@ -404,6 +511,10 @@ window.Controller = {
     // ---------- Panels & status ----------
     setPlaybackState(playing) {
         lecturePlaying = playing;
+        updateStatusElements();
+    },
+    setCaptureHeld(held) {
+        captureHeld = held;
         updateStatusElements();
     },
     syncPlaybackState() {
@@ -518,10 +629,32 @@ window.Controller = {
         if (input) {
             input.value = "";
         }
-        // A new session also invalidates the practice set and the summary.
+        // A new session also invalidates the practice set and the summary. They are
+        // not reloaded automatically because each costs an AI action.
         quizSession = null;
+        quizTopicsActive = false;
         quizRequestToken += 1;
-        cachedSummaryHtml = null;
+        cachedSummary = null;
+        summaryRequestPending = false;
+        summaryRequestToken += 1;
+        const quizBody = getQuizBody();
+        if (quizBody) {
+            setQuizFooter();
+            renderStatus(quizBody, "info", "A new lecture has started.", {
+                label: "Start a quiz",
+                icon: "quiz",
+                onClick: () => Controller.loadQuizTopics(),
+            });
+        }
+        const summaryBody = getSummaryBody();
+        if (summaryBody) {
+            setSummaryExportEnabled(false);
+            renderStatus(summaryBody, "info", "A new lecture has started.", {
+                label: "Generate summary",
+                icon: "list",
+                onClick: () => Controller.generateSummary(),
+            });
+        }
     },
     toggleChatPanel() {
         const panel = Controller.createChat();
@@ -591,7 +724,7 @@ window.Controller = {
             }
             if (!response?.ok) {
                 if (loadingMessage) {
-                    fillAssistantMessage(loadingMessage, response?.error || "Error receiving a response from the server.", true);
+                    fillAssistantMessage(loadingMessage, response?.error || "Error receiving a response from the server.", true, response?.errorKind === "not_signed_in" ? SIGN_IN_ACTION : undefined);
                 }
                 return;
             }
@@ -603,7 +736,9 @@ window.Controller = {
             if (messagesContainer) {
                 messagesContainer.scrollTop = messagesContainer.scrollHeight;
             }
-            if (response.answer) {
+            // A detached message means the lecture changed or ended while waiting:
+            // the answer must not be saved to another lecture's history.
+            if (response.answer && loadingMessage?.isConnected) {
                 chrome.runtime.sendMessage({
                     type: "SAVE_CHAT_MESSAGE",
                     question,
@@ -622,6 +757,7 @@ window.Controller = {
         }
         // A fresh panel means a fresh session: drop any unfinished practice set.
         quizSession = null;
+        quizTopicsActive = false;
         quizRequestToken += 1;
         const { panel, body, footer } = createSidePanel("lecture-quiz-panel", "Practice Quiz");
         const quizBody = el("div", "la-quiz-body");
@@ -634,18 +770,13 @@ window.Controller = {
     toggleQuizPanel() {
         const panel = Controller.createQuizPanel();
         if (togglePanel(panel)) {
-            // Keep an unfinished set when the panel is reopened.
-            if (!quizSession) {
-                Controller.loadQuizTopics();
-            }
+            ensureQuizContent();
         }
     },
     openQuizPanel() {
         const panel = Controller.createQuizPanel();
         showPanel(panel);
-        if (!quizSession) {
-            Controller.loadQuizTopics();
-        }
+        ensureQuizContent();
     },
     setQuizStatus(text) {
         const body = getQuizBody();
@@ -654,39 +785,14 @@ window.Controller = {
         }
     },
     loadQuizTopics() {
-        const body = getQuizBody();
-        if (!body) {
-            return;
-        }
-        quizSession = null;
-        const token = ++quizRequestToken;
-        setQuizFooter();
-        renderStatus(body, "loading", "Finding topics from the lecture…");
-        chrome.runtime.sendMessage({ type: "QUIZ_TOPICS" }, (response) => {
-            if (token !== quizRequestToken) {
-                void chrome.runtime.lastError;
+        requestQuizTopics("Finding topics from the lecture…", (body, response) => {
+            if (renderQuizStartProblem(body, response, () => Controller.loadQuizTopics())) {
                 return;
             }
-            const retry = {
-                label: "Try again",
-                onClick: () => Controller.loadQuizTopics(),
-            };
-            if (chrome.runtime.lastError) {
-                renderStatus(body, "error", "Connection error. Please try again.", retry);
-                return;
-            }
-            if (!response?.ok) {
-                renderStatus(body, "error", response?.error || "Error loading topics.", retry);
-                return;
-            }
-            if (!response.enoughContent || !response.topics?.length) {
-                renderStatus(body, "info", "There is not enough lecture content to practice yet. Keep watching and try again soon.", retry);
-                return;
-            }
-            Controller.renderQuizTopics(response.topics);
+            Controller.renderQuizTopics(response.topics || [], response.quizSetId || "");
         });
     },
-    renderQuizTopics(topics) {
+    renderQuizTopics(topics, quizSetId) {
         const body = getQuizBody();
         if (!body) {
             return;
@@ -707,23 +813,36 @@ window.Controller = {
             button.appendChild(label);
             button.appendChild(iconElement("chevron", 16, "la-suggestion-chevron"));
             button.addEventListener("click", () => {
-                Controller.startQuizSet(topic);
+                Controller.startQuizSet(topic, quizSetId);
             });
             list.appendChild(button);
         }
         body.appendChild(list);
     },
-    startQuizSet(topic) {
+    startQuizSet(topic, quizSetId) {
+        quizTopicsActive = false;
         quizSession = {
             topic,
+            quizSetId,
             index: 0,
             correct: 0,
             streak: 0,
             results: [],
             previousQuestions: [],
             prefetched: null,
+            failed: false,
         };
         Controller.loadNextQuizQuestion();
+    },
+    // More questions on the same topic. The finished set has no questions left
+    // on the server, so a new set is started first (one AI action).
+    startNewQuizSet(topic) {
+        requestQuizTopics("Preparing new questions…", (body, response) => {
+            if (renderQuizStartProblem(body, response, () => Controller.startNewQuizSet(topic))) {
+                return;
+            }
+            Controller.startQuizSet(topic, response.quizSetId || "");
+        });
     },
     async loadNextQuizQuestion() {
         const body = getQuizBody();
@@ -732,21 +851,24 @@ window.Controller = {
             return;
         }
         const token = ++quizRequestToken;
+        session.failed = false;
         setQuizFooter();
         renderStatus(body, "loading", "Preparing your question…");
-        const pending = session.prefetched ||
-            requestQuizQuestion(session.topic, [...session.previousQuestions]);
+        const pending = session.prefetched || requestQuizQuestion(session);
         session.prefetched = null;
         const response = await pending;
         if (token !== quizRequestToken || session !== quizSession) {
             return;
         }
-        const retry = {
-            label: "Try again",
-            onClick: () => Controller.loadNextQuizQuestion(),
-        };
         if (!response.ok) {
-            renderStatus(body, "error", response.error || "Error preparing the question.", retry);
+            if (response.errorKind === "quiz_set_invalid") {
+                // The server will not accept this set again.
+                quizSession = null;
+            }
+            else {
+                session.failed = true;
+            }
+            renderStatus(body, "error", response.error || "Error preparing the question.", ...actionsForError(response.errorKind, () => Controller.loadNextQuizQuestion()));
             return;
         }
         if (!response.enoughContent || !response.options?.length) {
@@ -766,9 +888,7 @@ window.Controller = {
         session.previousQuestions.push(question);
         // Fetch the next question while the student thinks about this one.
         if (session.index + 1 < QUIZ_SET_SIZE) {
-            session.prefetched = requestQuizQuestion(session.topic, [
-                ...session.previousQuestions,
-            ]);
+            session.prefetched = requestQuizQuestion(session);
         }
         const progress = el("div", "la-quiz-progress");
         const progressRow = el("div", "la-quiz-progress-row");
@@ -951,7 +1071,7 @@ window.Controller = {
             position: "start",
         });
         againButton.addEventListener("click", () => {
-            Controller.startQuizSet(topic);
+            Controller.startNewQuizSet(topic);
         });
         setQuizFooter(topicsButton, againButton);
     },
@@ -962,7 +1082,9 @@ window.Controller = {
             return existingPanel;
         }
         // A fresh panel means a fresh session: never show an older summary.
-        cachedSummaryHtml = null;
+        cachedSummary = null;
+        summaryRequestPending = false;
+        summaryRequestToken += 1;
         const { panel, body, footer } = createSidePanel("lecture-summary-panel", "Lecture Summary");
         const summaryBody = el("div", "la-summary-body");
         summaryBody.id = "lecture-summary-body";
@@ -975,8 +1097,8 @@ window.Controller = {
         exportButton.id = "lecture-summary-export";
         exportButton.disabled = true;
         exportButton.addEventListener("click", () => {
-            if (cachedSummaryHtml) {
-                Controller.printSummaryHtml(cachedSummaryHtml);
+            if (cachedSummary) {
+                Controller.printSummaryHtml(cachedSummary.html);
             }
         });
         const practiceButton = makeButton("la-button la-button-primary", "Practice this", {
@@ -992,8 +1114,15 @@ window.Controller = {
     },
     toggleSummaryPanel() {
         const panel = Controller.createSummaryPanel();
-        if (togglePanel(panel) && !cachedSummaryHtml && !summaryRequestPending) {
+        if (!togglePanel(panel) || summaryRequestPending) {
+            return;
+        }
+        if (!cachedSummary) {
             Controller.generateSummary();
+        }
+        else if (!panel.querySelector(".la-summary-content")) {
+            // Regenerating failed: go back to the summary we already have.
+            Controller.renderSummary(cachedSummary.html, cachedSummary.generatedAt);
         }
     },
     generateSummary() {
@@ -1002,19 +1131,21 @@ window.Controller = {
             return;
         }
         summaryRequestPending = true;
+        const token = ++summaryRequestToken;
         setSummaryExportEnabled(false);
         renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
-        const retry = {
-            label: "Try again",
-            onClick: () => Controller.generateSummary(),
-        };
         chrome.runtime.sendMessage({ type: "GENERATE_SUMMARY" }, (response) => {
+            const failed = !!chrome.runtime.lastError;
+            // The lecture or the panel changed while waiting.
+            if (token !== summaryRequestToken) {
+                return;
+            }
             summaryRequestPending = false;
             // The panel may have been removed (session ended) while waiting.
             const currentBody = getSummaryBody();
-            if (chrome.runtime.lastError) {
+            if (failed) {
                 if (currentBody) {
-                    renderStatus(currentBody, "error", "Connection error. Please try again.", retry);
+                    renderStatus(currentBody, "error", "Connection error. Please try again.", retryAction(() => Controller.generateSummary()));
                 }
                 return;
             }
@@ -1022,24 +1153,29 @@ window.Controller = {
                 return;
             }
             if (response?.ok && response.html) {
-                cachedSummaryHtml = response.html;
-                Controller.renderSummary(response.html);
+                cachedSummary = { html: response.html, generatedAt: new Date() };
+                Controller.renderSummary(cachedSummary.html, cachedSummary.generatedAt);
             }
             else {
-                renderStatus(currentBody, "error", response?.error || "Error generating summary.", retry);
+                const actions = actionsForError(response?.errorKind, () => Controller.generateSummary());
+                const previous = previousSummaryAction();
+                if (actions.length === 0 && previous) {
+                    actions.push(previous);
+                }
+                renderStatus(currentBody, "error", response?.error || "Error generating summary.", ...actions);
             }
         });
     },
     // Shows the generated summary inside the panel. The HTML comes from
     // buildSummaryHtml, which escapes all model text before adding markup.
-    renderSummary(html) {
+    renderSummary(html, generatedAt) {
         const body = getSummaryBody();
         if (!body) {
             return;
         }
         body.textContent = "";
         const toolbar = el("div", "la-summary-toolbar");
-        const time = new Date().toLocaleTimeString([], {
+        const time = generatedAt.toLocaleTimeString([], {
             hour: "2-digit",
             minute: "2-digit",
         });

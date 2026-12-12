@@ -2,17 +2,16 @@
 
 ## Project overview
 
-This repository contains a Chrome extension and, under `server/`, the backend
-it is migrating to.
+This repository contains a Chrome extension (mainly under `src/`) and its
+backend (`server/`).
 
-The browser extension is located mainly under `src/`. In the released version,
-all AI features call the OpenAI API directly using the user's personal API key,
-which is stored in Chrome extension storage.
+Users sign in with Google. Every AI request goes from the extension to the
+server, which calls OpenAI with the owner's key and enforces daily quotas. The
+extension holds no OpenAI key, prompts or model names.
 
-Migration in progress: the server in `server/` will proxy every AI request with
-the owner's OpenAI key, users will sign in with Google, and the API-key option
-will be removed from the extension. Until the extension is switched over, the
-rules below about the user's API key still apply to `src/`.
+The version in the Chrome Web Store (1.1.0) still calls OpenAI directly with
+the user's own key. The server-based version is released in step 5 of
+`docs/server-plan.md`.
 
 ## Working with the owner
 
@@ -50,18 +49,21 @@ rules below about the user's API key still apply to `src/`.
 
 - `manifest.json` — extension configuration, permissions and entry points
 - `src/background.ts` — background service worker entry point
-- `src/background/` — background-related modules, including the OpenAI clients
-  (chat, ask, quiz, summary), transcript storage, and recording control
-- `src/config/` — the OpenAI REST client and API-key access; `server.ts` holds
-  the server URL and the Google OAuth client ID
+- `src/background/` — background-related modules, including the feature
+  clients (ask, quiz, summary), user-facing error wording (`errorMessages.ts`),
+  transcript storage, and recording control
+- `src/config/` — `serverClient.ts` is the REST client for the server, used by
+  the background and the offscreen document; `server.ts` holds the server URL
+  and the Google OAuth client ID
 - `src/background/serverAuth.ts` — Google sign-in (launchWebAuthFlow) and the
-  server session token (stays in the background)
+  stored server session
 - `src/content/` — scripts injected into web pages
 - `offscreen.html` — offscreen document HTML entry point
 - `src/offscreen.ts` — offscreen document TypeScript entry point
-- `src/offscreen/` — offscreen-related modules, including audio capture and
-  direct Whisper transcription
-- `src/options/` — extension settings interface (Google account, API key management)
+- `src/offscreen/` — offscreen-related modules, including audio capture,
+  transcription uploads, and the summary request
+- `src/options/` — extension settings interface (Google account, daily usage,
+  privacy consent)
 - `src/types.ts` — shared TypeScript types
 - `scripts/copy-assets.mjs` — copies static assets (.html, .css) into `dist/`
 - `style/` — stylesheets
@@ -70,18 +72,28 @@ rules below about the user's API key still apply to `src/`.
 
 ## API and data handling
 
-- AI transcription, chat, quiz, and summary requests go directly from the
-  extension to the OpenAI API.
-- The user's OpenAI API key is read only through `src/background/apiKeyStore.ts`.
-  The offscreen document requests it from the background rather than reading
-  storage directly.
-- The API key is never exposed to content scripts or to the web page.
+- All AI requests go to the server through `src/config/serverClient.ts`; the
+  extension never calls OpenAI.
+- The session token is stored by `src/background/serverAuth.ts`. The offscreen
+  document has no `chrome.storage`, so it requests the token from the background
+  (`GET_SESSION_TOKEN`, accepted only from the offscreen document).
+- The session token is never sent to content scripts, the options page or a web
+  page, and is never logged.
+- Never retry ask, summary or quiz requests automatically: each may cost the
+  user an AI action. Only transcription uploads are retried.
+- A fetch in the service worker must get its response within 30 s, or Chrome
+  stops the worker. Slower requests run in the offscreen document.
+- The service worker is often stopped between audio chunks. Message handlers
+  wait for `stateReady`; state that must survive goes in `chrome.storage`.
+- Audio chunks and transcripts carry their lecture session id. Text from a
+  session that is no longer active must be rejected.
+- Audio capture requires the user's consent (`privacyConsentServerV1`).
 
 ## Security rules
 
 - Never commit API keys, tokens, passwords or user data.
 - Do not add browser permissions without explaining why.
-- Never expose the user's API key to content scripts or page context.
+- Never expose the session token to content scripts or page context.
 - Treat the transcript and generated summaries as private user data.
 
 ## Development rules

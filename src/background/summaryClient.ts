@@ -1,30 +1,33 @@
-import { OpenAiClient } from "../config/openaiClient.js";
-import { buildSummaryMessages } from "./prompts.js";
+import { getServerLimits } from "../config/serverClient.js";
+import { describeFailure } from "./errorMessages.js";
 import { buildSummaryHtml } from "./summaryHtml.js";
-import { describeErrorKind } from "./errorMessages.js";
+import { TabCaptureController } from "./tabCaptureController.js";
+import { keepRecentTranscript } from "./transcriptLimit.js";
 
-const MODEL = "gpt-4o-mini";
-
-// Generates the lecture summary directly from OpenAI and returns it as a
-// printable HTML document. Printing happens in the content script, which is the
-// only context with a usable print dialog.
+// Requests the lecture summary (Markdown) and returns it as a printable HTML
+// document. The request itself runs in the offscreen document. Printing
+// happens in the content script, the only context with a usable print dialog.
 async function generateSummaryHtml(
   fullTranscript: string
 ): Promise<SummaryResponse> {
-  const result = await OpenAiClient.createChatCompletion({
-    model: MODEL,
-    messages: buildSummaryMessages(fullTranscript),
-    temperature: 0.7,
-    max_tokens: 4000,
-  });
+  const { maxTranscriptChars } = await getServerLimits();
+  const result = await TabCaptureController.requestSummary(
+    keepRecentTranscript(fullTranscript, maxTranscriptChars)
+  );
+
+  if (result === null) {
+    return {
+      ok: false,
+      error:
+        "Lecture capture is not running. Click the extension icon to start it, then generate the summary again.",
+    };
+  }
 
   if (!result.ok) {
     return {
       ok: false,
-      error: describeErrorKind(
-        result.errorKind,
-        result.error || "Error generating the summary."
-      ),
+      errorKind: result.errorKind,
+      error: describeFailure(result),
     };
   }
 

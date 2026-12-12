@@ -1,10 +1,14 @@
 import { AudioCaptureController } from "./offscreen/audioCaptureController.js";
+import { ServerApi } from "./offscreen/serverApi.js";
+import { StreamUploader } from "./offscreen/streamUploader.js";
 
 chrome.runtime.onMessage.addListener(
   (
     message: ExtensionMessage,
     _sender: chrome.runtime.MessageSender,
-    sendResponse: (response: InternalCaptureResponse) => void
+    sendResponse: (
+      response: InternalCaptureResponse | ServerResult<string>
+    ) => void
   ) => {
     if (message.target !== "offscreen") {
       return;
@@ -25,13 +29,24 @@ chrome.runtime.onMessage.addListener(
       }
 
       if (message.type === "PAUSE_TAB_CAPTURE_INTERNAL") {
-        await AudioCaptureController.pauseTabCapture();
+        if (typeof message.discardAudioSince === "number") {
+          AudioCaptureController.holdTabCapture(message.discardAudioSince);
+        } else {
+          AudioCaptureController.pauseTabCapture();
+        }
 
         return { ok: true };
       }
 
       if (message.type === "RESUME_TAB_CAPTURE_INTERNAL") {
-        await AudioCaptureController.resumeTabCapture();
+        if (!message.lectureSessionId) {
+          return {
+            ok: false,
+            error: "Missing lecture session id",
+          };
+        }
+
+        await AudioCaptureController.resumeTabCapture(message.lectureSessionId);
 
         return { ok: true };
       }
@@ -40,6 +55,23 @@ chrome.runtime.onMessage.addListener(
         await AudioCaptureController.stopTabCapture();
 
         return { ok: true };
+      }
+
+      if (message.type === "FLUSH_AUDIO_INTERNAL") {
+        await AudioCaptureController.flushPendingAudio();
+
+        return { ok: true };
+      }
+
+      if (message.type === "ACCOUNT_CHANGED_INTERNAL") {
+        StreamUploader.clearUploadBlock();
+
+        return { ok: true };
+      }
+
+      // Runs here because the service worker cannot wait this long for a fetch.
+      if (message.type === "GENERATE_SUMMARY_INTERNAL") {
+        return await ServerApi.summary(message.transcript ?? "");
       }
 
       return {

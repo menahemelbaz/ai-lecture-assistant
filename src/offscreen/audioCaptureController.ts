@@ -2,7 +2,19 @@ import { type BufferedAudioPacket } from "./wavEncoder.js";
 import { StreamUploader } from "./streamUploader.js";
 
 const TARGET_SAMPLE_RATE = 16000;
-const BUFFER_DURATION_SECONDS = 5;
+
+// Samples per audio callback (the ScriptProcessor buffer size).
+const BLOCK_SAMPLES = 4096;
+
+// The server rejects audio over 30 s or a body over 1 MiB.
+const MAX_PACKET_SECONDS = 30;
+const MAX_PACKET_BYTES = 1024 * 1024;
+const WAV_HEADER_BYTES = 44;
+const BYTES_PER_SAMPLE = 2;
+
+// Less buffered audio than this is not worth sending before an AI request.
+const MIN_FLUSH_SECONDS = 3;
+const FLUSH_WAIT_MS = 5000;
 
 // Extends the standard media constraints with Chrome's tab-capture properties.
 type ChromeTabAudioConstraints = MediaTrackConstraints & {
@@ -21,10 +33,17 @@ let silentGainNode: GainNode | null = null;
 
 let bufferedChunks: Float32Array[] = [];
 let bufferedSamples = 0;
+
+// When each buffered block was received (parallel to bufferedChunks).
+let bufferedTimes: number[] = [];
 let isCapturing = false;
+
+// The lecture session the buffered audio belongs to.
+let lectureSessionId: string | null = null;
 
 function resetBufferedAudio(): void {
     bufferedChunks = [];
+    bufferedTimes = [];
     bufferedSamples = 0;
 }
 
@@ -48,20 +67,21 @@ function getCurrentSampleRate(): number {
     return audioContext?.sampleRate ?? TARGET_SAMPLE_RATE;
 }
 
-function queueBufferedAudioUpload(packet: BufferedAudioPacket): void {
-    StreamUploader.queueUpload(packet, getCurrentSampleRate());
+// The most samples one packet may hold at this sample rate.
+function getMaxPacketSamples(sampleRate: number): number {
+    return Math.min(
+        Math.floor(sampleRate * MAX_PACKET_SECONDS),
+        Math.floor((MAX_PACKET_BYTES - WAV_HEADER_BYTES) / BYTES_PER_SAMPLE)
+    );
 }
 
-// Upload any remaining partial packet before a capture state transition completes.
-async function flushBufferedAudio(): Promise<void> {
+// Hands the buffered audio to the uploader without waiting for it.
+function queueBufferedAudio(): void {
     const packet = takeBufferedAudio();
 
-    if (!packet) {
-        return;
+    if (packet && lectureSessionId !== null) {
+        StreamUploader.queueUpload(packet, getCurrentSampleRate(), lectureSessionId);
     }
-
-    queueBufferedAudioUpload(packet);
-    await StreamUploader.waitForPendingUploads();
 }
 
 // Disconnect each node independently because the graph may be partially initialized.
@@ -116,7 +136,7 @@ async function startTabCapture(streamId: string): Promise<void> {
     playbackGainNode.connect(audioContext.destination);
 
     // Keep the processor connected through a silent output node so audio events continue.
-    processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+    processorNode = audioContext.createScriptProcessor(BLOCK_SAMPLES, 1, 1);
     silentGainNode = audioContext.createGain();
     silentGainNode.gain.value = 0;
 
@@ -124,7 +144,8 @@ async function startTabCapture(streamId: string): Promise<void> {
     processorNode.connect(silentGainNode);
     silentGainNode.connect(audioContext.destination);
 
-    const samplesPerPacket = TARGET_SAMPLE_RATE * BUFFER_DURATION_SECONDS;
+    // From the context's real rate, in case the browser did not honor 16 kHz.
+    const maxPacketSamples = getMaxPacketSamples(audioContext.sampleRate);
 
     processorNode.onaudioprocess = (event: AudioProcessingEvent) => {
         if (!isCapturing) {
@@ -134,18 +155,17 @@ async function startTabCapture(streamId: string): Promise<void> {
         const input = event.inputBuffer.getChannelData(0);
 
         bufferedChunks.push(new Float32Array(input));
+        bufferedTimes.push(Date.now());
         bufferedSamples += input.length;
 
         // Silence the processor's output because playback uses a separate gain path.
         const output = event.outputBuffer.getChannelData(0);
         output.fill(0);
 
-        if (bufferedSamples >= samplesPerPacket) {
-            const packet = takeBufferedAudio();
-
-            if (packet) {
-                queueBufferedAudioUpload(packet);
-            }
+        // Send now if one more block would exceed the limit. Waiting until the
+        // limit is reached would overshoot it by part of a block.
+        if (bufferedSamples + BLOCK_SAMPLES > maxPacketSamples) {
+            queueBufferedAudio();
         }
     };
 
@@ -153,37 +173,71 @@ async function startTabCapture(streamId: string): Promise<void> {
     isCapturing = false;
 }
 
-async function pauseTabCapture(): Promise<void> {
+// Queues what was recorded so far; the upload continues in the background.
+function pauseTabCapture(): void {
     if (!isCapturing) {
         return;
     }
 
     isCapturing = false;
-    await flushBufferedAudio();
+    queueBufferedAudio();
 }
 
-async function resumeTabCapture(): Promise<void> {
+// Pauses because the tab now plays a different lecture. Audio received since
+// that video started is dropped. The rest belongs to the recorded lecture: it
+// stays buffered and is sent if that lecture continues, or discarded with its
+// transcript if the user starts a new session.
+function holdTabCapture(discardSince: number): void {
+    isCapturing = false;
+
+    const firstDropped = bufferedTimes.findIndex((time) => time >= discardSince);
+
+    if (firstDropped === -1) {
+        return;
+    }
+
+    bufferedChunks = bufferedChunks.slice(0, firstDropped);
+    bufferedTimes = bufferedTimes.slice(0, firstDropped);
+    bufferedSamples = bufferedChunks.reduce((total, chunk) => total + chunk.length, 0);
+}
+
+// Starts or continues recording for a lecture session. A new session id means
+// the previous transcript was deleted, so its unsent audio is discarded too.
+async function resumeTabCapture(sessionId: string): Promise<void> {
     if (!capturedStream || !audioContext || !processorNode) {
         throw new Error("Tab capture is not active");
+    }
+
+    if (sessionId !== lectureSessionId) {
+        resetBufferedAudio();
+        lectureSessionId = sessionId;
+        StreamUploader.setActiveSession(sessionId);
     }
 
     await audioContext.resume();
     isCapturing = true;
 }
 
-async function stopTabCapture(): Promise<void> {
-    if (!isCapturing && !capturedStream && !audioContext) {
-        return;
+// Transcribes the audio buffered so far, so an AI request covers it.
+async function flushPendingAudio(): Promise<void> {
+    if (bufferedSamples >= MIN_FLUSH_SECONDS * getCurrentSampleRate()) {
+        queueBufferedAudio();
     }
 
-    isCapturing = false;
+    await StreamUploader.waitForPendingUploads(FLUSH_WAIT_MS);
+}
 
-    // Stop receiving new samples before flushing and releasing capture resources.
+// Ends capture. The transcript is deleted on stop, so unsent audio is
+// discarded instead of using up the user's transcription minutes.
+async function stopTabCapture(): Promise<void> {
+    isCapturing = false;
+    lectureSessionId = null;
+    resetBufferedAudio();
+    StreamUploader.setActiveSession(null);
+
     if (processorNode) {
         processorNode.onaudioprocess = null;
     }
-
-    await flushBufferedAudio();
 
     disconnectAudioGraph();
 
@@ -196,13 +250,13 @@ async function stopTabCapture(): Promise<void> {
         await audioContext.close();
         audioContext = null;
     }
-
-    resetBufferedAudio();
 }
 
 export const AudioCaptureController = {
     startTabCapture,
     pauseTabCapture,
+    holdTabCapture,
     resumeTabCapture,
     stopTabCapture,
+    flushPendingAudio,
 };

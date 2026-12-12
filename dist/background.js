@@ -3,9 +3,17 @@ import { SummaryClient } from "./background/summaryClient.js";
 import { AskLectureClient } from "./background/askLectureClient.js";
 import { QuizClient } from "./background/quizClient.js";
 import { RecordingController } from "./background/recordingController.js";
-import { ApiKeyStore } from "./background/apiKeyStore.js";
 import { ServerAuth } from "./background/serverAuth.js";
-const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentAccepted";
+import { TabCaptureController } from "./background/tabCaptureController.js";
+import { CaptureStore } from "./background/captureStore.js";
+import { CaptureErrorState } from "./background/captureErrorState.js";
+import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
+import { runLongTask } from "./background/longTask.js";
+// Consent to sending lecture data through the extension's server. Written by
+// the options page (src/options/options.ts uses the same key).
+const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
+// Left over from versions that used the user's own OpenAI key.
+const OBSOLETE_STORAGE_KEYS = ["openaiApiKey", "privacyConsentAccepted"];
 const OFFSCREEN_DOCUMENT_URL = chrome.runtime.getURL("offscreen.html");
 const OPTIONS_PAGE_URL = chrome.runtime.getURL("dist/options/options.html");
 // Sign-in messages are accepted only from the extension's own options page,
@@ -17,6 +25,9 @@ function isFromOptionsPage(sender) {
     const url = new URL(sender.url);
     return `${url.origin}${url.pathname}` === OPTIONS_PAGE_URL;
 }
+function isFromOffscreenDocument(sender) {
+    return (sender.id === chrome.runtime.id && sender.url === OFFSCREEN_DOCUMENT_URL);
+}
 chrome.storage.local
     .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
     .catch((err) => {
@@ -26,81 +37,91 @@ async function hasPrivacyConsent() {
     const result = await chrome.storage.local.get(PRIVACY_CONSENT_STORAGE_KEY);
     return result[PRIVACY_CONSENT_STORAGE_KEY] === true;
 }
-// Restore the transcript before capture resumes so incoming transcript chunks
-// are appended only after the persisted state is available.
-TranscriptStore.loadTranscriptState()
+// Restores the persisted lecture state. The service worker is often stopped
+// between audio chunks, so every handler waits for this before it reads or
+// changes the transcript; otherwise the chunk that woke the worker is lost.
+const stateReady = TranscriptStore.loadTranscriptState()
     .then(() => RecordingController.restoreCaptureState())
     .catch((err) => {
     console.error("Failed to initialize background state:", err);
 });
-// Open the options page on first install so the user can add their API key
-// before trying to use the extension.
 chrome.runtime.onInstalled.addListener((details) => {
+    if (details.reason === "install" || details.reason === "update") {
+        chrome.storage.local.remove(OBSOLETE_STORAGE_KEYS).catch((err) => {
+            console.error("Failed to remove obsolete settings:", err);
+        });
+    }
+    // Let the user sign in and accept the privacy terms before the first use.
     if (details.reason === "install") {
         chrome.runtime.openOptionsPage();
     }
 });
-// Maps a transcription error kind to a short, user-facing message.
-function describeCaptureError(errorKind) {
-    switch (errorKind) {
-        case "missing_key":
-            return "Transcription paused: no API key set. Open the extension options to add your OpenAI key.";
-        case "invalid_key":
-            return "Transcription paused: your API key was rejected. Check it in the extension options.";
-        case "quota":
-            return "Transcription paused: your OpenAI quota is exhausted. Please check your OpenAI billing.";
-        default:
-            return "Transcription paused due to a problem reaching OpenAI. Please try again.";
-    }
-}
-// Remembers the last error already shown to the user so the same failure is not
-// repeated on every 5-second chunk. Reset when a chunk succeeds.
-let lastShownErrorKind = null;
-// Sends a capture-error banner to the tab that owns the active session.
-async function notifyActiveTabOfError(errorKind) {
+// Shows a capture problem in the lecture tab, once per distinct kind until a
+// chunk succeeds or recording is started again.
+async function showCaptureFailure(failure) {
     const activeTabId = TranscriptStore.getActiveTabId();
-    if (activeTabId === null) {
+    if (activeTabId === null ||
+        (await CaptureErrorState.getShownError()) === failure.errorKind) {
         return;
     }
     try {
         await chrome.tabs.sendMessage(activeTabId, {
             type: "CAPTURE_ERROR",
-            text: describeCaptureError(errorKind),
+            errorKind: failure.errorKind,
+            text: describeCaptureFailure(failure),
         });
+        await CaptureErrorState.setShownError(failure.errorKind);
     }
     catch {
-        // The content script may not be reachable; the console log remains.
+        // The page may be reloading; the next failing chunk tries again.
     }
 }
+// Ends capture, deletes the lecture data and removes the UI from the tab.
+async function stopCaptureInTab(tabId) {
+    const stopResponse = await RecordingController.endRecording();
+    if (!stopResponse.ok) {
+        console.error("Error stopping recording:", stopResponse.error);
+    }
+    await CaptureErrorState.clearShownError();
+    try {
+        await chrome.tabs.sendMessage(tabId, { type: "CAPTURE_DISARMED" });
+    }
+    catch (error) {
+        console.warn("Recording stopped, but the content script could not be notified:", error instanceof Error ? error.message : error);
+    }
+}
+// Withdrawing consent on the options page stops an active capture.
+chrome.storage.onChanged.addListener((changes, areaName) => {
+    const change = changes[PRIVACY_CONSENT_STORAGE_KEY];
+    if (areaName !== "local" || !change || change.newValue === true) {
+        return;
+    }
+    void (async () => {
+        await stateReady;
+        const capture = await CaptureStore.getCaptureState();
+        if (capture) {
+            await stopCaptureInTab(capture.tabId);
+        }
+    })().catch((error) => {
+        console.error("Failed to stop capture after consent was withdrawn:", error);
+    });
+});
 chrome.action.onClicked.addListener(async (tab) => {
     const tabId = tab.id;
     if (tabId === undefined) {
         console.error("Could not identify the clicked tab");
         return;
     }
+    await stateReady;
     // A second click on the active tab disables capture and removes its UI.
+    // Checked first: stopping must work without consent or a session.
     if (await RecordingController.isActiveRecordingTab(tabId)) {
-        const stopResponse = await RecordingController.endRecording();
-        if (!stopResponse.ok) {
-            console.error("Error stopping recording from action click:", stopResponse.error);
-        }
-        try {
-            await chrome.tabs.sendMessage(tabId, {
-                type: "CAPTURE_DISARMED",
-            });
-        }
-        catch (error) {
-            const message = error instanceof Error
-                ? error.message
-                : "Could not notify the content script";
-            console.warn("Recording stopped, but the content script could not be notified:", message);
-        }
-        // Clear any error state so the next session starts clean.
-        lastShownErrorKind = null;
+        await stopCaptureInTab(tabId);
         return;
     }
-    // Do not start a new capture session without explicit privacy consent.
-    if (!(await hasPrivacyConsent())) {
+    // A new capture needs explicit privacy consent and a signed-in user; the
+    // options page shows which of the two is missing.
+    if (!(await hasPrivacyConsent()) || !(await ServerAuth.getSession())) {
         await chrome.runtime.openOptionsPage();
         return;
     }
@@ -136,6 +157,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 // Releases capture state when the tab that owns the active session is closed.
 chrome.tabs.onRemoved.addListener((tabId) => {
     void (async () => {
+        await stateReady;
         if (!(await RecordingController.isActiveRecordingTab(tabId))) {
             return;
         }
@@ -144,7 +166,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
             console.warn("Capture cleanup after closing the active tab reported an error:", stopResponse.error);
         }
         // Clear any error state so capture can start cleanly in another tab.
-        lastShownErrorKind = null;
+        await CaptureErrorState.clearShownError();
     })().catch((error) => {
         console.error("Failed to clean up after closing the active tab:", error);
     });
@@ -158,7 +180,36 @@ async function getTranscriptForTab(requesterTabId) {
     if (requesterTabId === undefined || requesterTabId !== activeTabId) {
         return null;
     }
-    return await TranscriptStore.getFullTranscript();
+    return TranscriptStore.getFullTranscript();
+}
+const LECTURE_CHANGED_RESPONSE = {
+    ok: false,
+    error: "The lecture changed while this was being prepared. Please try again.",
+};
+// Runs a request that covers the lecture up to now: transcribes the audio
+// still buffered, then calls `run` with the tab's transcript (null when the
+// tab owns no session). The result is dropped if the lecture changed in the
+// meantime, so an answer about one lecture never reaches another.
+async function runWithLatestTranscript(tabId, run) {
+    if (!(await ServerAuth.getSession())) {
+        return { ok: false, errorKind: "not_signed_in", error: SIGN_IN_MESSAGE };
+    }
+    return await runLongTask(async () => {
+        const ownsSession = tabId !== undefined && tabId === TranscriptStore.getActiveTabId();
+        const lectureSessionId = TranscriptStore.getCurrentSessionId();
+        if (ownsSession) {
+            await TabCaptureController.flushPendingAudio();
+            if (TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
+                return LECTURE_CHANGED_RESPONSE;
+            }
+        }
+        const response = await run(await getTranscriptForTab(tabId));
+        if (ownsSession &&
+            TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
+            return LECTURE_CHANGED_RESPONSE;
+        }
+        return response;
+    });
 }
 // Routes messages received from content scripts and the offscreen document.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -166,6 +217,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
     }
     (async () => {
+        await stateReady;
         // Restore the UI after navigation when this tab still owns the session.
         if (msg && msg.type === "IS_TAB_ACTIVE") {
             const tabId = sender.tab?.id;
@@ -175,21 +227,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const active = await RecordingController.isActiveRecordingTab(tabId);
             return { ok: true, active };
         }
-        // The offscreen document has no direct chrome.storage access, so it asks
-        // the background for the stored key. The key stays within the extension.
-        if (msg && msg.type === "GET_API_KEY") {
-            if (sender.url !== OFFSCREEN_DOCUMENT_URL) {
-                console.warn("Blocked an unauthorized API key request");
+        // The offscreen document has no chrome.storage access, so it asks for
+        // the session token. No other context may receive it.
+        if (msg && msg.type === "GET_SESSION_TOKEN") {
+            if (!isFromOffscreenDocument(sender)) {
+                console.warn("Blocked an unauthorized session token request");
                 return {
                     ok: false,
-                    error: "Unauthorized API key request",
+                    error: "Unauthorized session token request",
                 };
             }
-            const apiKey = await ApiKeyStore.getApiKey();
-            return { ok: true, apiKey };
+            const session = await ServerAuth.getSession();
+            return { ok: true, sessionToken: session?.sessionToken ?? null };
         }
-        // Google sign-in for the server (step 3 of the migration). The AI
-        // features still use the user's API key until step 4.
+        // The server rejected the offscreen document's token (HTTP 401).
+        if (msg && msg.type === "SESSION_REJECTED") {
+            if (isFromOffscreenDocument(sender) &&
+                typeof msg.tokenFingerprint === "string") {
+                await ServerAuth.clearSessionIfFingerprint(msg.tokenFingerprint);
+            }
+            return { ok: true };
+        }
+        // Google sign-in for the server.
         if (msg &&
             (msg.type === "AUTH_SIGN_IN" ||
                 msg.type === "AUTH_SIGN_OUT" ||
@@ -202,13 +261,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     error: "Not allowed",
                 };
             }
-            if (msg.type === "AUTH_SIGN_IN") {
-                return await ServerAuth.signIn();
+            if (msg.type === "AUTH_STATUS") {
+                return await ServerAuth.getStatus();
             }
-            if (msg.type === "AUTH_SIGN_OUT") {
-                return await ServerAuth.signOut();
+            const response = msg.type === "AUTH_SIGN_IN"
+                ? await ServerAuth.signIn()
+                : await ServerAuth.signOut();
+            if (response.ok) {
+                await CaptureErrorState.clearShownError();
+                await TabCaptureController.notifyAccountChanged();
             }
-            return await ServerAuth.getStatus();
+            return response;
         }
         // Opens the extension options page on behalf of the content script,
         // which cannot call openOptionsPage() directly.
@@ -231,37 +294,44 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     error: "Lecture context was not provided",
                 };
             }
-            lastShownErrorKind = null;
-            return await RecordingController.resumeRecordingForTab(tabId, lectureContext, msg.confirmNewSession === true);
+            await CaptureErrorState.clearShownError();
+            return await RecordingController.resumeRecordingForTab(tabId, lectureContext, {
+                confirmNewSession: msg.confirmNewSession === true,
+                resumeOnly: msg.resumeOnly === true,
+                videoStartedAt: typeof msg.videoStartedAt === "number" &&
+                    Number.isFinite(msg.videoStartedAt)
+                    ? msg.videoStartedAt
+                    : Date.now(),
+            });
         }
         if (msg && msg.type === "STOP_RECORDING") {
             return await RecordingController.pauseRecording();
         }
-        // Transcript chunk from the offscreen document. Attach the active session
-        // id so chunks from an old session are rejected. A successful chunk also
-        // clears the error state so a future failure will be shown again.
+        // A transcribed chunk, tagged with the lecture session it was recorded
+        // for; appendTranscript rejects it if that session is over. Success
+        // (even with no speech in the chunk) re-arms the error banner.
         if (msg && msg.type === "TRANSCRIPT_CHUNK") {
-            const text = msg.text?.trim();
-            if (!text) {
-                return { ok: true };
+            if (!isFromOffscreenDocument(sender)) {
+                return { ok: false, error: "Not allowed" };
             }
-            const sessionId = TranscriptStore.getCurrentSessionId() ?? undefined;
-            await TranscriptStore.appendTranscript(text, sessionId);
+            await CaptureErrorState.clearShownError();
+            await TranscriptStore.appendTranscript(msg.text ?? "", msg.lectureSessionId);
             return { ok: true };
         }
-        // Transcription failed in the offscreen document. Show the user a banner
-        // once per distinct error kind instead of on every failing chunk.
         if (msg && msg.type === "TRANSCRIPTION_ERROR") {
-            const errorKind = msg.errorKind;
-            if (errorKind && errorKind !== lastShownErrorKind) {
-                lastShownErrorKind = errorKind;
-                await notifyActiveTabOfError(errorKind);
+            if (!isFromOffscreenDocument(sender)) {
+                return { ok: false, error: "Not allowed" };
+            }
+            if (msg.errorKind) {
+                await showCaptureFailure({
+                    errorKind: msg.errorKind,
+                    resetsAt: msg.resetsAt,
+                    quota: msg.quota,
+                });
             }
             return { ok: true };
         }
         if (msg && msg.type === "ASK_LECTURE") {
-            const requesterTabId = sender.tab?.id;
-            const activeTabId = TranscriptStore.getActiveTabId();
             const question = msg.question?.trim();
             if (!question) {
                 return {
@@ -269,15 +339,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     error: "No valid question was received.",
                 };
             }
-            let fullTranscript = "";
-            if (requesterTabId !== undefined &&
-                requesterTabId === activeTabId) {
-                fullTranscript = await TranscriptStore.getFullTranscript();
+            const rejected = await AskLectureClient.checkQuestion(question);
+            if (rejected) {
+                return rejected;
             }
-            else {
-                console.warn("ASK_LECTURE was sent without an active transcript session for this tab.");
-            }
-            return await AskLectureClient.askLecture(question, fullTranscript);
+            return await runWithLatestTranscript(sender.tab?.id, (transcript) => {
+                if (transcript === null) {
+                    console.warn("ASK_LECTURE was sent without an active transcript session for this tab.");
+                }
+                return AskLectureClient.askLecture(question, transcript ?? "");
+            });
         }
         // Persist completed exchanges only for the tab that owns the session.
         if (msg && msg.type === "SAVE_CHAT_MESSAGE") {
@@ -314,16 +385,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 history: TranscriptStore.getChatHistory(),
             };
         }
-        // Derive practice topics from the active lecture transcript.
+        // Start a practice set: topics plus the id that covers its questions.
         if (msg && msg.type === "QUIZ_TOPICS") {
-            const transcript = await getTranscriptForTab(sender.tab?.id);
-            if (transcript === null) {
-                return {
-                    ok: false,
-                    error: "No active session for this tab",
-                };
-            }
-            return await QuizClient.fetchTopics(transcript);
+            return await runWithLatestTranscript(sender.tab?.id, async (transcript) => transcript === null
+                ? { ok: false, error: "No active session for this tab" }
+                : await QuizClient.fetchTopics(transcript));
         }
         // Generate a single question for the selected topic.
         if (msg && msg.type === "QUIZ_QUESTION") {
@@ -332,6 +398,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 return {
                     ok: false,
                     error: "No active session for this tab",
+                };
+            }
+            const quizSetId = msg.quizSetId;
+            if (typeof quizSetId !== "string" || !quizSetId.trim()) {
+                return {
+                    ok: false,
+                    errorKind: "quiz_set_invalid",
+                    error: "This quiz is no longer available. Start a new quiz.",
                 };
             }
             const topic = msg.topic?.trim();
@@ -348,26 +422,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     .slice(-10)
                     .map((q) => q.slice(0, 500))
                 : [];
-            return await QuizClient.fetchQuestion(transcript, topic, previousQuestions);
+            return await runLongTask(() => QuizClient.fetchQuestion(quizSetId.trim(), transcript, topic, previousQuestions));
         }
         if (msg && msg.type === "GENERATE_SUMMARY") {
-            const requesterTabId = sender.tab?.id;
-            const activeTabId = TranscriptStore.getActiveTabId();
-            if (requesterTabId === undefined ||
-                requesterTabId !== activeTabId) {
-                return {
-                    ok: false,
-                    error: "No active transcript session for this tab",
-                };
-            }
-            const fullTranscript = await TranscriptStore.getFullTranscript();
-            if (!fullTranscript) {
-                return {
-                    ok: false,
-                    error: "No transcript is available for summarization. Please start recording first.",
-                };
-            }
-            return await SummaryClient.generateSummaryHtml(fullTranscript);
+            return await runWithLatestTranscript(sender.tab?.id, async (transcript) => {
+                if (transcript === null) {
+                    return {
+                        ok: false,
+                        error: "No active transcript session for this tab",
+                    };
+                }
+                if (!transcript) {
+                    return {
+                        ok: false,
+                        error: "No transcript is available for summarization. Please start recording first.",
+                    };
+                }
+                return await SummaryClient.generateSummaryHtml(transcript);
+            });
         }
         return {
             ok: false,

@@ -1,22 +1,33 @@
-import { OpenAiClient } from "../config/openaiClient.js";
-import { buildAskMessages } from "./prompts.js";
-import { describeErrorKind } from "./errorMessages.js";
-const MODEL = "gpt-4o-mini";
+import { getServerLimits } from "../config/serverClient.js";
+import { describeFailure } from "./errorMessages.js";
+import { ServerApi } from "./serverApi.js";
+import { keepRecentTranscript } from "./transcriptLimit.js";
+// Checked before any audio is flushed or request is sent. Returns the error
+// response for a question over the server's limit, otherwise null.
+async function checkQuestion(question) {
+    const { maxQuestionChars } = await getServerLimits();
+    if (question.length <= maxQuestionChars) {
+        return null;
+    }
+    return {
+        ok: false,
+        errorKind: "too_large",
+        error: `Your question is too long. Please keep it to ${maxQuestionChars.toLocaleString("en")} characters or fewer.`,
+    };
+}
 async function askLecture(question, transcript) {
-    const result = await OpenAiClient.createChatCompletion({
-        model: MODEL,
-        messages: buildAskMessages(question, transcript),
-        temperature: 0.4,
-        max_tokens: 1000,
-    });
+    const { maxTranscriptChars } = await getServerLimits();
+    const result = await ServerApi.ask(question, keepRecentTranscript(transcript, maxTranscriptChars));
     if (!result.ok) {
         return {
             ok: false,
-            error: describeErrorKind(result.errorKind, result.error || "Error receiving a response from the server."),
+            errorKind: result.errorKind,
+            error: describeFailure(result),
         };
     }
     return { ok: true, answer: result.data };
 }
 export const AskLectureClient = {
+    checkQuestion,
     askLecture,
 };
