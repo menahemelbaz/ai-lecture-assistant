@@ -121,8 +121,8 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, results below) | ✅ done (Dec 7) |
 | 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | ✅ done, deployed Dec 8 (https://lecture-assistant-server.onrender.com), production smoke run OK |
 | 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | ✅ done, manual sign-in test passed Dec 10, 2026 |
-| 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, manual test passed Dec 12, 2026 |
-| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | in progress: part A (privacy policy, account deletion API, rate limiting, render.yaml) / part B after the options redesign |
+| 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed Dec 12, 2026 |
+| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | in progress: part A done (privacy policy, account deletion API, rate limiting, render.yaml) / part B next (options page) |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture | — |
 
 ### Step 1b checklist (first real run)
@@ -278,6 +278,13 @@ Moving it to production is part of step 5.
 `README.md`.
 
 ### Step 4: what was built
+
+**Status:** ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed
+Dec 12, 2026.
+
+**`DEV_AUTH_TOKEN`:** removed from Render on Dec 12, 2026. The server still
+treats it as optional (unset = disabled); `render.yaml` kept the declaration
+until step 5 part A removed it.
 
 - **Server client** (`src/config/serverClient.ts`): used by the background and
   the offscreen document, each with its own way to read the session token. It
