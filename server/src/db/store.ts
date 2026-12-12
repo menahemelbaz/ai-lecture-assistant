@@ -5,6 +5,14 @@
 // Nothing here stores audio, transcripts, prompts or answers: only counters,
 // estimated costs and ids.
 
+import { createHash } from "node:crypto";
+
+// Key of a deleted account's same-day usage (deleted_account_usage): the
+// SHA-256 of the Google subject, so the row holds no email or users.id.
+export function googleSubHash(googleSub: string): Buffer {
+    return createHash("sha256").update(googleSub).digest();
+}
+
 export type UsageCounter = "audio_seconds" | "ai_actions";
 
 export interface StoredUser {
@@ -39,6 +47,17 @@ export interface UsageStore {
     findSessionUser(tokenHash: Buffer, now: Date): Promise<StoredUser | null>;
 
     deleteSession(tokenHash: Buffer): Promise<void>;
+
+    // Deletes the user; sessions, daily usage and quiz sets go with it
+    // (ON DELETE CASCADE). Today's audio seconds and AI actions are kept under
+    // googleSubHash(google_sub) for `day`, so signing in again the same day
+    // does not reset the quota. Rows of days before `day` are removed. Returns
+    // false if the user no longer exists.
+    deleteUser(userId: string, day: string): Promise<boolean>;
+
+    // At sign-in: moves the account's kept usage of `day` (if any) back into
+    // the user's daily usage, and removes rows of days before `day`.
+    restoreDeletedUsage(userId: string, googleSub: string, day: string): Promise<void>;
 
     // Adds `amount` to today's counter only if the result stays within
     // `limit`, atomically. Returns false (and changes nothing) otherwise.

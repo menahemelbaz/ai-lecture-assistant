@@ -36,8 +36,8 @@ export interface ServerConfig {
     port: number;
     host: string;
     openaiApiKey: string;
-    // Optional shared test token mapped to the 'dev' user (smoke tests). null
-    // = dev auth disabled. To be removed from Render after step 4.
+    // Optional shared test token mapped to the 'dev' user (local smoke tests).
+    // null = dev auth disabled. Not set on Render (removed Dec 12, 2026).
     devAuthToken: string | null;
     auth: {
         // OAuth client ID (type "Web application") the extension signs in
@@ -60,6 +60,18 @@ export interface ServerConfig {
     quizSets: {
         maxQuestions: number;
         maxAgeMs: number;
+    };
+    // Requests per window (fixed window per key, in memory; see rateLimit.ts).
+    // Normal use is ~2 transcription uploads a minute plus retries and a few
+    // feature calls, so the per-user limit leaves wide headroom.
+    rateLimits: {
+        windowMs: number;
+        // Every secured /v1 request, per signed-in user.
+        perUser: number;
+        // POST /v1/auth/google, per client IP (a campus may share one IP).
+        signInPerIp: number;
+        // Requests that fail authentication, per client IP.
+        unauthenticatedPerIp: number;
     };
     // Sends OpenAI a hashed per-user, per-feature `prompt_cache_key`.
     promptCacheKeyEnabled: boolean;
@@ -221,6 +233,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
             // A quiz set is one AI action: topics + up to 5 questions.
             maxQuestions: 5,
             maxAgeMs: 2 * 60 * 60 * 1000,
+        },
+        rateLimits: {
+            windowMs: 60_000,
+            perUser: readInt(env, "RATE_LIMIT_PER_USER_PER_MINUTE", 60),
+            signInPerIp: readInt(env, "RATE_LIMIT_SIGN_IN_PER_IP_PER_MINUTE", 20),
+            unauthenticatedPerIp: readInt(env, "RATE_LIMIT_UNAUTHENTICATED_PER_IP_PER_MINUTE", 60),
         },
         promptCacheKeyEnabled: readBoolean(env, "PROMPT_CACHE_KEY_ENABLED", true),
         models: {

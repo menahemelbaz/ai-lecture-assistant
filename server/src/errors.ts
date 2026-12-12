@@ -22,6 +22,9 @@ export type ApiErrorKind =
     | "quota_exceeded"
     // Monthly free-tier budget spent (429). Body adds `resetsAt`.
     | "free_tier_paused"
+    // Too many requests from one user or IP (429). Body adds
+    // `retryAfterSeconds`; the Retry-After header carries the same value.
+    | "rate_limited"
     // quizSetId unknown, not the user's, expired, or all questions used (409).
     // Body adds `reason`.
     | "quiz_set_invalid";

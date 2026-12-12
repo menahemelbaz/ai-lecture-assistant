@@ -2,7 +2,8 @@
 //   Body: { idToken, nonce }. The extension got idToken from Google's sign-in
 //   page (launchWebAuthFlow, response_type=id_token) with the nonce it chose.
 //   The token is verified locally (src/google.ts); the user is created or its
-//   email updated; a new session is created.
+//   email updated; usage kept from an account deletion earlier the same day
+//   is restored (routes/account.ts); a new session is created.
 //   Response: { ok, sessionToken, expiresAt, email }
 //   Errors: 401 invalid_google_token, 503 service_busy (Google's keys could
 //   not be fetched).
@@ -19,6 +20,7 @@ import type { UsageStore } from "../db/store.js";
 import type { GoogleTokenVerifier } from "../google.js";
 import { hashSessionToken, newSessionToken } from "../auth.js";
 import { sendError } from "../errors.js";
+import { israelDay } from "../time.js";
 
 interface GoogleSignInBody {
     idToken: string;
@@ -86,9 +88,11 @@ export async function googleSignInRoutes(
                 );
             }
 
-            const user = await store.upsertGoogleUser(result.identity.sub, result.identity.email);
-            const sessionToken = newSessionToken();
             const createdAt = now();
+            const user = await store.upsertGoogleUser(result.identity.sub, result.identity.email);
+            // A Google account deleted earlier today gets that day's usage back.
+            await store.restoreDeletedUsage(user.id, result.identity.sub, israelDay(createdAt));
+            const sessionToken = newSessionToken();
             const expiresAt = new Date(createdAt.getTime() + config.auth.sessionTtlMs);
 
             await store.createSession(user.id, hashSessionToken(sessionToken), expiresAt, createdAt);

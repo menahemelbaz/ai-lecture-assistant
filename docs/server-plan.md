@@ -76,6 +76,14 @@ owner's key, enforces quotas, and (later) sells subscriptions.
     limit; the server publishes its limits at `GET /v1/config` and still
     enforces them itself.
 
+13. **Server address** (decided Dec 12, 2026): the server stays at
+    `https://lecture-assistant-server.onrender.com`; no custom domain.
+14. **Account deletion** (decided Dec 12, 2026): users can delete their account
+    from the options page (`DELETE /v1/account`; the button comes in step 5
+    part B) or by email. Deleting does not reset the day's quota (see "Step 5
+    part A").
+15. **Next store version:** 2.0.0.
+
 ## Cost model (estimates, to be measured)
 
 Assumption: one hour of Hebrew lecture ≈ 50K characters ≈ 20K tokens.
@@ -102,7 +110,8 @@ endpoint; audio duration measured on the server; audio chunks ≤ 30 s.
 Implemented in step 2: per-user daily quotas and the monthly free-tier
 ceiling (see "Step 2: what was built").
 
-To add: request rate limiting per user/IP (step 5).
+Implemented in step 5 part A: request rate limiting per user and per IP
+(see "Step 5 part A: what was built").
 
 ## Step plan
 
@@ -112,8 +121,8 @@ To add: request rate limiting per user/IP (step 5).
 | 1b | Smoke test with a real key (`server/scripts/smoke.mjs`, results below) | ✅ done (Dec 7) |
 | 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | ✅ done, deployed Dec 8 (https://lecture-assistant-server.onrender.com), production smoke run OK |
 | 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | ✅ done, manual sign-in test passed Dec 10, 2026 |
-| 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | code done (Dec 11), needs manual test |
-| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), version bump, store submission (by Jan 1) | todo |
+| 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, manual test passed Dec 12, 2026 |
+| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | in progress: part A (privacy policy, account deletion API, rate limiting, render.yaml) / part B after the options redesign |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture | — |
 
 ### Step 1b checklist (first real run)
@@ -201,7 +210,7 @@ To add: request rate limiting per user/IP (step 5).
 - **Deploy:** `render.yaml` at the repo root (web service `0.5c-512mb` =
   Starter, Postgres 17 `0.1c-256mb` = Basic-256mb, Frankfurt, internal-only
   database). Owner deploys via Blueprint; checklist in `server/README.md`.
-- **Not in step 2:** per-user / per-IP request rate limiting (step 5).
+- **Not in step 2:** per-user / per-IP request rate limiting (since done).
 
 #### Results
 
@@ -249,7 +258,8 @@ Moving it to production is part of step 5.
   hash, unexpired, JOIN users): no write per request (step 2's per-request
   upsert is gone). `POST /v1/auth/logout` deletes the current session.
 - **Dev token:** `DEV_AUTH_TOKEN` is optional (unset = disabled; ≥ 32 chars
-  when set). The owner removes it from Render after step 4.
+  when set). Removed from Render on Dec 12, 2026, and from `render.yaml` in
+  step 5; still supported for local smoke tests.
   `scripts/smoke.mjs` also accepts `SMOKE_TOKEN` (a real session token).
 - **Extension:** `manifest.json` gets `"key"`, the `identity` permission and
   the server host permission (`api.openai.com` stays until step 4; version
@@ -262,7 +272,7 @@ Moving it to production is part of step 5.
   clients still use the user's API key (step 4 switches them).
 - **Not in step 3:** cleanup of expired sessions of users who never sign in
   again (small; add a periodic delete if the table grows), rate limiting of
-  `/v1/auth/google` (step 5).
+  `/v1/auth/google` (since done).
 
 **Testing sign-in locally:** see "Testing sign-in locally" in the root
 `README.md`.
@@ -333,6 +343,49 @@ Moving it to production is part of step 5.
 - [ ] Withdraw consent while recording: capture stops.
 - [ ] Low quota: the messages and the reset time are correct.
 
+### Step 5 part A: what was built
+
+Server and docs only; the options page and `manifest.json` are untouched
+(part B, after the options redesign).
+
+- **Account deletion** (`DELETE /v1/account`, `server/src/routes/account.ts`,
+  migration `003_deleted_account_usage.sql`): deletes the users row; sessions,
+  daily usage and quiz sets go by `ON DELETE CASCADE`; `monthly_spend` (an
+  aggregate) stays. Today's audio seconds and AI actions are kept in
+  `deleted_account_usage`, keyed by the SHA-256 of `google_sub` (no email, no
+  user id), and moved back into `daily_usage` when the same Google account
+  signs in again that Israel day; rows of past days are deleted at the next
+  deletion or sign-in. The dev-token user cannot be deleted (400).
+- **Rate limiting** (`server/src/rateLimit.ts`, limits in `config.ts`): an
+  in-memory fixed window of one minute per key (single Render instance).
+  60 secured requests per user; 20 sign-ins per IP; 60 per IP for requests
+  that fail authentication. Signed-in requests are never counted per IP
+  (shared campus IPs). `/health` and `GET /v1/config` are static and not
+  limited. Answer: 429 `rate_limited` with `Retry-After` and
+  `retryAfterSeconds`.
+- **Known limitation (client IP):** `trustProxy` stays `true`, which takes the
+  leftmost `X-Forwarded-For` address. Render appends to a client-sent
+  `X-Forwarded-For`, so the per-IP limits (they apply only to unauthenticated
+  requests: sign-in and failed authentication) can be bypassed by spoofing
+  the header. Signed-in limits are per user and unaffected. Fix later: measure
+  Render's hop count (steps in `server/README.md`, "Rate limiting") and set
+  `trustProxy` to that number.
+- **Extension and 429 `rate_limited`:** the extension does not know the kind
+  yet and treats it as `request_failed` (not retried; the chunk or request
+  fails with a generic message). Part B can add a wording for it.
+- `render.yaml`: `DEV_AUTH_TOKEN` entry removed.
+- `PRIVACY.md` rewritten for the server version (Dec 12, 2026).
+
+**Part B (after the options redesign):**
+
+- "Delete account" button in the options page.
+- Handle `errorKind: "rate_limited"` in the extension: add it to
+  `SERVER_ERROR_KINDS` with a friendly message; for transcription, wait
+  `retryAfterSeconds` and retry the chunk instead of dropping it.
+- Version 2.0.0 in `manifest.json`.
+- Store listing disclosures, Google consent screen to production, store
+  submission.
+
 ## Things the owner does (outside the code)
 
 - OpenAI: a dedicated project for the server, its own API key, a budget alert.
@@ -343,9 +396,9 @@ Moving it to production is part of step 5.
   step 3). Add every account that tests sign-in as a test user in Google
   Auth Platform while the app is in Testing mode. Move the app to production
   (verification of the consent screen) in step 5.
-- A domain for the server before store submission: the server URL becomes a
-  host permission in `manifest.json`, and changing it later makes Chrome ask
-  users for permission again.
+- Server address: decided Dec 12, 2026 to keep the Render URL (no custom
+  domain). It is a host permission in `manifest.json`, so changing it later
+  makes Chrome ask users for permission again.
 
 ## Related
 

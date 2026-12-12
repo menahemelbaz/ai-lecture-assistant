@@ -18,7 +18,7 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
 
     before(async () => {
         await pool!.query(
-            "DROP TABLE IF EXISTS sessions, quiz_sets, daily_usage, monthly_spend, users, schema_migrations CASCADE"
+            "DROP TABLE IF EXISTS deleted_account_usage, sessions, quiz_sets, daily_usage, monthly_spend, users, schema_migrations CASCADE"
         );
     });
 
@@ -28,7 +28,7 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
 
     test("migrations apply cleanly, and a second run applies nothing", async () => {
         const first = await runMigrations(pool!);
-        assert.deepEqual(first, ["001_initial.sql", "002_sessions.sql"]);
+        assert.deepEqual(first, ["001_initial.sql", "002_sessions.sql", "003_deleted_account_usage.sql"]);
 
         const second = await runMigrations(pool!);
         assert.deepEqual(second, []);
@@ -231,5 +231,63 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
         assert.equal(await store!.findSessionUser(tokenHash, now), null);
         const { rows } = await pool!.query("SELECT count(*) FROM sessions WHERE user_id = $1", [user.id]);
         assert.equal(Number(rows[0].count), 0);
+    });
+
+    test("deleteUser removes the user's rows and keeps only today's counters, hashed", async () => {
+        const day = "2026-12-12";
+        const user = await store!.upsertGoogleUser("google-delete", "d@example.com");
+        const now = new Date();
+        await store!.createSession(user.id, hash(), new Date(now.getTime() + 60_000), now);
+        await store!.reserve(user.id, day, "ai_actions", 3, 15);
+        await store!.reserve(user.id, day, "audio_seconds", 12.5, 3600);
+        await store!.reserve(user.id, "2026-12-11", "ai_actions", 5, 15);
+        await store!.createQuizSet(user.id, now, new Date(0));
+        await store!.recordCost(user.id, day, "2026-12-01", 0.25, true);
+        const spendBefore = await store!.getFreeTierSpend("2026-12-01");
+        // A kept row of a past day, to be cleaned up.
+        await pool!.query(
+            "INSERT INTO deleted_account_usage (google_sub_hash, day, ai_actions) VALUES ($1, '2026-12-10', 1)",
+            [hash()]
+        );
+
+        assert.equal(await store!.deleteUser(user.id, day), true);
+        assert.equal(await store!.deleteUser(user.id, day), false);
+
+        for (const table of ["users WHERE id", "sessions WHERE user_id", "daily_usage WHERE user_id", "quiz_sets WHERE user_id"]) {
+            const { rows } = await pool!.query(`SELECT count(*) FROM ${table} = $1`, [user.id]);
+            assert.equal(Number(rows[0].count), 0, table);
+        }
+
+        assert.equal(await store!.getFreeTierSpend("2026-12-01"), spendBefore);
+
+        const kept = await pool!.query("SELECT google_sub_hash, day::text, audio_seconds, ai_actions FROM deleted_account_usage");
+        assert.equal(kept.rows.length, 1);
+        assert.deepEqual(kept.rows[0].google_sub_hash, createHash("sha256").update("google-delete").digest());
+        assert.equal(kept.rows[0].day, day);
+        assert.equal(Number(kept.rows[0].audio_seconds), 12.5);
+        assert.equal(kept.rows[0].ai_actions, 3);
+    });
+
+    test("restoreDeletedUsage gives today's counters to the new account once", async () => {
+        const day = "2026-12-12";
+        const user = await store!.upsertGoogleUser("google-delete", "d@example.com");
+
+        await Promise.all([
+            store!.restoreDeletedUsage(user.id, "google-delete", day),
+            store!.restoreDeletedUsage(user.id, "google-delete", day),
+        ]);
+
+        assert.deepEqual(await store!.getDailyUsage(user.id, day), { audioSeconds: 12.5, aiActions: 3 });
+        const { rows } = await pool!.query("SELECT count(*) FROM deleted_account_usage");
+        assert.equal(Number(rows[0].count), 0);
+
+        // Next day: nothing to restore.
+        await store!.reserve(user.id, day, "ai_actions", 1, 15);
+        await store!.deleteUser(user.id, day);
+        const again = await store!.upsertGoogleUser("google-delete", "d@example.com");
+        await store!.restoreDeletedUsage(again.id, "google-delete", "2026-12-13");
+        assert.deepEqual(await store!.getDailyUsage(again.id, "2026-12-13"), { audioSeconds: 0, aiActions: 0 });
+        const left = await pool!.query("SELECT count(*) FROM deleted_account_usage");
+        assert.equal(Number(left.rows[0].count), 0);
     });
 });

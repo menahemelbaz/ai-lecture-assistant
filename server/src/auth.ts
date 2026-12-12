@@ -6,7 +6,7 @@
 //      per request.
 //   2. DEV_AUTH_TOKEN, only when configured: the shared test token maps to
 //      the 'dev' user (smoke tests). Unset = disabled.
-// Anything else is 401 unauthorized.
+// Anything else is 401 unauthorized (or 429 rate_limited, see app.ts).
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -70,8 +70,18 @@ export function createAuthHook(options: {
     devAuthToken: string | null;
     store: UsageStore;
     now: () => Date;
+    // Answers a request that is not signed in (default: 401). app.ts adds the
+    // per-IP rate limit here, so failed attempts are counted and signed-in
+    // users behind the same IP are not limited by them.
+    rejectUnauthenticated?: (request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 }) {
-    const { devAuthToken, store, now } = options;
+    const {
+        devAuthToken,
+        store,
+        now,
+        rejectUnauthenticated = (_request, reply) =>
+            sendError(reply, 401, "unauthorized", "Sign-in required."),
+    } = options;
     // The dev user is looked up once, not on every request.
     let devUser: Promise<StoredUser> | null = null;
 
@@ -83,7 +93,7 @@ export function createAuthHook(options: {
         const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
 
         if (!match) {
-            return sendError(reply, 401, "unauthorized", "Sign-in required.");
+            return rejectUnauthenticated(request, reply);
         }
 
         const token = match[1];
@@ -113,6 +123,6 @@ export function createAuthHook(options: {
             return;
         }
 
-        return sendError(reply, 401, "unauthorized", "Sign-in required.");
+        return rejectUnauthenticated(request, reply);
     };
 }
