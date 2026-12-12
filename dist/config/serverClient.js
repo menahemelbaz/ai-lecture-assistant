@@ -29,6 +29,7 @@ const SERVER_ERROR_KINDS = new Set([
     "quota_exceeded",
     "free_tier_paused",
     "quiz_set_invalid",
+    "rate_limited",
 ]);
 function fail(errorKind, error) {
     return { ok: false, errorKind, error };
@@ -54,6 +55,11 @@ function parseFailure(body, status) {
     }
     if (typeof body.reason === "string") {
         failure.reason = body.reason;
+    }
+    if (typeof body.retryAfterSeconds === "number" &&
+        Number.isFinite(body.retryAfterSeconds) &&
+        body.retryAfterSeconds > 0) {
+        failure.retryAfterSeconds = body.retryAfterSeconds;
     }
     return failure;
 }
@@ -224,6 +230,16 @@ export function createServerClient(tokenSource) {
         },
         quizQuestion(request) {
             return postJson("/v1/quiz/question", request, DEFAULT_TIMEOUT_MS, parseQuizQuestion);
+        },
+        // Deletes the signed-in user on the server. No body, no Content-Type.
+        deleteAccount() {
+            return send({
+                method: "DELETE",
+                path: "/v1/account",
+                tokenSource,
+                timeoutMs: DEFAULT_TIMEOUT_MS,
+                parse: () => true,
+            });
         },
     };
 }

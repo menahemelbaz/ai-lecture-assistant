@@ -79,7 +79,7 @@ owner's key, enforces quotas, and (later) sells subscriptions.
 13. **Server address** (decided Dec 12, 2026): the server stays at
     `https://lecture-assistant-server.onrender.com`; no custom domain.
 14. **Account deletion** (decided Dec 12, 2026): users can delete their account
-    from the options page (`DELETE /v1/account`; the button comes in step 5
+    from the options page (`DELETE /v1/account`; the button was added in step 5
     part B) or by email. Deleting does not reset the day's quota (see "Step 5
     part A").
 15. **Next store version:** 2.0.0.
@@ -122,7 +122,7 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | ✅ done, deployed Dec 8 (https://lecture-assistant-server.onrender.com), production smoke run OK |
 | 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | ✅ done, manual sign-in test passed Dec 10, 2026 |
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed Dec 12, 2026 |
-| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | in progress: part A done (privacy policy, account deletion API, rate limiting, render.yaml) / part B next (options page) |
+| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | part A done; part B done (account deletion button, rate_limited handling, policy link, 2.0.0); store submission next |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture | — |
 
 ### Step 1b checklist (first real run)
@@ -377,21 +377,36 @@ Server and docs only; the options page and `manifest.json` are untouched
   the header. Signed-in limits are per user and unaffected. Fix later: measure
   Render's hop count (steps in `server/README.md`, "Rate limiting") and set
   `trustProxy` to that number.
-- **Extension and 429 `rate_limited`:** the extension does not know the kind
-  yet and treats it as `request_failed` (not retried; the chunk or request
-  fails with a generic message). Part B can add a wording for it.
+- **Extension and 429 `rate_limited`:** handled in part B (below).
 - `render.yaml`: `DEV_AUTH_TOKEN` entry removed.
 - `PRIVACY.md` rewritten for the server version (Dec 12, 2026).
 
-**Part B (after the options redesign):**
+### Step 5 part B: what was built
 
-- "Delete account" button in the options page.
-- Handle `errorKind: "rate_limited"` in the extension: add it to
-  `SERVER_ERROR_KINDS` with a friendly message; for transcription, wait
-  `retryAfterSeconds` and retry the chunk instead of dropping it.
-- Version 2.0.0 in `manifest.json`.
-- Store listing disclosures, Google consent screen to production, store
-  submission.
+Extension only; no server changes.
+
+- **Delete account** (options page, signed-in card): a quiet red "Delete
+  account" button opens a confirmation inside the card ("Delete" / "Cancel").
+  The page sends `AUTH_DELETE_ACCOUNT`, which the background accepts only from
+  the options page; `ServerAuth.deleteAccount()` calls `DELETE /v1/account`
+  through `serverClient.ts`. On success, or on 401 (the session is already
+  gone), the local session is cleared, any active capture stops and the
+  stored transcript and chat are deleted; the page shows the signed-out view
+  with "Your account was deleted." On failure the session is kept and the
+  error is shown under the confirmation. The privacy consent is not changed.
+- **429 `rate_limited`:** a known error kind; `retryAfterSeconds` (a positive
+  finite number) is kept on the failure. Chat, summary and quiz show "Too
+  many requests. Please wait N seconds and try again." and are not retried.
+  A transcription chunk waits `retryAfterSeconds` (default 10 s, at most
+  60 s) and is sent again, up to 3 times (counted apart from the other
+  retries), then the error is reported as before. A lecture-session change
+  ends the wait at once; the queue cap still applies.
+- Privacy Policy link: `github.com/menahemelbaz/ai-lecture-assistant`.
+- `manifest.json` version 2.0.0; build ZIP `lecture-assistant-2.0.0.zip`
+  (git-ignored).
+
+**Still to do:** store listing disclosures, Google consent screen to
+production, store submission (by Jan 1).
 
 ## Things the owner does (outside the code)
 

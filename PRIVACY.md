@@ -85,14 +85,14 @@ The extension stores data in Chrome's extension storage on your computer:
 
 - **The current lecture:** its transcript, your chat history, and the lecture
   details (page address, page title, video address and length). They are
-  deleted when you stop the recording, or when you start recording a different
-  lecture and confirm.
+  deleted when you stop the recording, when you start recording a different
+  lecture and confirm, or when you delete your account.
 - **Recording state:** which tab is being recorded, so recording can continue
   after Chrome restarts the extension's background process. It is deleted when
-  you stop the recording.
+  you stop the recording or delete your account.
 - **Your session:** the session token, its expiry date and your email
-  address. They are deleted when you sign out, or when the server no longer
-  accepts the session.
+  address. They are deleted when you sign out or delete your account, or when
+  the server no longer accepts the session.
 - **Your privacy consent:** whether you accepted the privacy terms. It is
   deleted if you withdraw consent in the settings.
 

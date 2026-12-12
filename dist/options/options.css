@@ -17,6 +17,8 @@
     --avatar-bg: #f0f0f2;
     --meter-track: #ededf0;
     --error-ink: #b3261e;
+    /* Destructive actions use the error red. */
+    --danger: var(--error-ink);
     --error-surface: #fdecea;
     --warning-ink: #8a4b00;
     --warning-surface: #fff4e5;
@@ -364,6 +366,75 @@ button {
 
 .notice:empty {
     display: none;
+}
+
+/* Account deletion: a quiet text button, then an in-card confirmation. */
+.delete-account {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.btn-danger-text {
+    align-self: flex-start;
+    color: var(--danger);
+}
+
+.delete-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-soft);
+}
+
+.delete-confirm-text {
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--text-primary);
+}
+
+.delete-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.btn-danger,
+.btn-secondary {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+.btn-danger {
+    background: var(--danger);
+    border: 1px solid var(--danger);
+    color: var(--surface);
+}
+
+.btn-secondary {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+}
+
+.btn-danger:hover:not(:disabled) {
+    filter: brightness(0.92);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: var(--surface-soft);
+}
+
+.btn-danger:disabled,
+.btn-secondary:disabled {
+    cursor: default;
+    opacity: 0.6;
 }
 
 /* Narrow: the 496 px card no longer fits with 16 px on each side. */

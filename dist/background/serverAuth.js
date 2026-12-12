@@ -16,6 +16,8 @@
 // Never logged: the ID token, the session token, the email.
 import { GOOGLE_AUTH_URL, GOOGLE_CLIENT_ID, SERVER_BASE_URL } from "../config/server.js";
 import { fingerprintToken } from "../config/tokenFingerprint.js";
+import { createServerClient } from "../config/serverClient.js";
+import { describeFailure } from "./errorMessages.js";
 const SESSION_STORAGE_KEY = "serverSession";
 const REQUEST_TIMEOUT_MS = 20000;
 function fail(errorKind, error) {
@@ -208,6 +210,36 @@ async function signOut() {
     }
     return { ok: true, signedIn: false };
 }
+// Deletes the account on the server (DELETE /v1/account), then forgets the
+// session locally. On failure the session is kept so the user can try again;
+// a 401 means the server no longer knows the session, so the user is treated
+// as signed out. Never retried automatically.
+async function deleteAccount() {
+    const session = await getSession();
+    if (!session) {
+        return { ok: true, signedIn: false };
+    }
+    // Bound to this session's token, so a sign-in meanwhile is not affected.
+    const client = createServerClient({
+        getToken: async () => session.sessionToken,
+        onRejected: clearSessionIfToken,
+    });
+    const result = await client.deleteAccount();
+    if (!result.ok && result.errorKind !== "not_signed_in") {
+        const errorKind = result.errorKind === "network"
+            ? "network"
+            : result.errorKind === "service_busy" || result.errorKind === "rate_limited"
+                ? "server_busy"
+                : "server_error";
+        return {
+            ok: false,
+            errorKind,
+            error: `Your account was not deleted. ${describeFailure(result)}`,
+        };
+    }
+    await clearSessionIfToken(session.sessionToken);
+    return { ok: true, signedIn: false };
+}
 // Sign-in state plus today's usage from GET /v1/usage.
 async function getStatus() {
     const session = await getSession();
@@ -247,6 +279,7 @@ async function getStatus() {
 export const ServerAuth = {
     signIn,
     signOut,
+    deleteAccount,
     getSession,
     getStatus,
     clearSessionIfToken,

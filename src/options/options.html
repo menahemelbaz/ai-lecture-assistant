@@ -30,7 +30,7 @@
                         </span>
                     </label>
                     <a class="privacy-link"
-                        href="https://github.com/menahemelbaz/ai-lecture-assistant-showcase/blob/main/PRIVACY.md"
+                        href="https://github.com/menahemelbaz/ai-lecture-assistant/blob/main/PRIVACY.md"
                         target="_blank" rel="noopener noreferrer">Privacy Policy</a>
                     <p class="message is-error" id="privacy-status" role="status"></p>
                 </div>
@@ -53,7 +53,7 @@
                 <p class="message" id="sign-in-message" role="status"></p>
             </div>
 
-            <!-- Signed in: account, usage, notice, then the same consent block. -->
+            <!-- Signed in: account, usage, notice, the same consent block, then account deletion. -->
             <div id="account-signed-in" class="card-body" hidden>
                 <div class="account-row">
                     <span class="avatar" id="account-avatar" aria-hidden="true"></span>
@@ -87,6 +87,26 @@
                 <p class="notice" id="account-notice" role="status"></p>
 
                 <hr class="divider" />
+
+                <!-- The consent block is placed here by options.ts. -->
+
+                <div class="delete-account" id="delete-account">
+                    <button id="delete-account-button" class="btn-text btn-danger-text" type="button">Delete
+                        account</button>
+
+                    <div class="delete-confirm" id="delete-confirm" role="group"
+                        aria-labelledby="delete-confirm-text" hidden>
+                        <p class="delete-confirm-text" id="delete-confirm-text">
+                            This deletes your account and usage history from the server. It cannot be undone.
+                        </p>
+                        <div class="delete-actions">
+                            <button id="delete-confirm-button" class="btn-danger" type="button">Delete</button>
+                            <button id="delete-cancel-button" class="btn-secondary" type="button">Cancel</button>
+                        </div>
+                    </div>
+
+                    <p class="message is-error" id="delete-message" role="status"></p>
+                </div>
             </div>
         </section>
     </main>

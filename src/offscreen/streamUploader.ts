@@ -22,6 +22,13 @@ const RETRYABLE_KINDS: ReadonlySet<ServerErrorKind> = new Set<ServerErrorKind>([
     "network",
 ]);
 
+// A rate-limited chunk waits as long as the server asks (default 10 s, at most
+// 60 s) and is sent again, up to 3 times. Packets that arrive meanwhile wait in
+// the queue, whose cap still applies.
+const RATE_LIMIT_DEFAULT_WAIT_MS = 10_000;
+const RATE_LIMIT_MAX_WAIT_MS = 60_000;
+const MAX_RATE_LIMIT_RETRIES = 3;
+
 // Used if a quota error arrives without a usable reset time.
 const FALLBACK_BLOCK_MS = 15 * 60 * 1000;
 
@@ -35,6 +42,8 @@ let activeSessionId: string | null = null;
 let queue: QueuedPacket[] = [];
 let worker: Promise<void> | null = null;
 let currentUpload: AbortController | null = null;
+// Ends the wait before a retry early (the lecture session changed).
+let endRetryWait: (() => void) | null = null;
 
 // Set while the user's quota is used up: new audio is dropped until then.
 let uploadBlock: { failure: ServerFailure; until: number } | null = null;
@@ -49,6 +58,27 @@ function setActiveSession(lectureSessionId: string | null): void {
     activeSessionId = lectureSessionId;
     queue = [];
     currentUpload?.abort();
+    endRetryWait?.();
+}
+
+// Waits before a retry; a session change ends the wait at once.
+function waitBeforeRetry(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+        const done = (): void => {
+            clearTimeout(timeoutId);
+            endRetryWait = null;
+            resolve();
+        };
+        const timeoutId = setTimeout(done, ms);
+
+        endRetryWait = done;
+    });
+}
+
+function rateLimitWaitMs(retryAfterSeconds: number | undefined): number {
+    return retryAfterSeconds === undefined
+        ? RATE_LIMIT_DEFAULT_WAIT_MS
+        : Math.min(retryAfterSeconds * 1000, RATE_LIMIT_MAX_WAIT_MS);
 }
 
 // Tells the background about a failure so it can inform the user.
@@ -64,11 +94,14 @@ async function reportFailure(failure: ServerFailure): Promise<void> {
 }
 
 // One packet with its retries. Returns null if the lecture session ended or
-// changed in the meantime.
+// changed in the meantime. Rate-limit retries are counted apart from the
+// retries for other temporary failures.
 async function transcribe(item: QueuedPacket): Promise<ServerResult<string> | null> {
     const wav = buildWavBuffer(item.packet, item.sampleRate);
+    let attempt = 0;
+    let rateLimitRetries = 0;
 
-    for (let attempt = 0; ; attempt += 1) {
+    for (;;) {
         const controller = new AbortController();
         currentUpload = controller;
 
@@ -80,15 +113,27 @@ async function transcribe(item: QueuedPacket): Promise<ServerResult<string> | nu
             return null;
         }
 
-        if (
-            result.ok ||
-            !RETRYABLE_KINDS.has(result.errorKind) ||
-            attempt >= RETRY_DELAYS_MS.length
-        ) {
+        if (result.ok) {
             return result;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+        let delayMs: number;
+
+        if (result.errorKind === "rate_limited") {
+            if (rateLimitRetries >= MAX_RATE_LIMIT_RETRIES) {
+                return result;
+            }
+
+            rateLimitRetries += 1;
+            delayMs = rateLimitWaitMs(result.retryAfterSeconds);
+        } else if (RETRYABLE_KINDS.has(result.errorKind) && attempt < RETRY_DELAYS_MS.length) {
+            delayMs = RETRY_DELAYS_MS[attempt];
+            attempt += 1;
+        } else {
+            return result;
+        }
+
+        await waitBeforeRetry(delayMs);
 
         if (item.lectureSessionId !== activeSessionId) {
             return null;

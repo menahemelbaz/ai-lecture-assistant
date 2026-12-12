@@ -19,3 +19,6 @@ server/uploads/
 # Server build output (the server builds on the host; only the extension's dist/ is committed)
 server/dist/
 Promotional images/
+
+# Store upload packages
+lecture-assistant-*.zip
