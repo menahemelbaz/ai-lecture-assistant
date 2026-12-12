@@ -34,6 +34,7 @@ const SERVER_ERROR_KINDS: ReadonlySet<string> = new Set<ServerErrorKind>([
     "quota_exceeded",
     "free_tier_paused",
     "quiz_set_invalid",
+    "rate_limited",
 ]);
 
 export interface ServerLimits {
@@ -57,7 +58,7 @@ export interface SessionTokenSource {
 }
 
 interface RequestOptions<T> {
-    method: "GET" | "POST";
+    method: "GET" | "POST" | "DELETE";
     path: string;
     // null for public endpoints.
     tokenSource: SessionTokenSource | null;
@@ -105,6 +106,14 @@ function parseFailure(body: unknown, status: number): ServerFailure {
 
     if (typeof body.reason === "string") {
         failure.reason = body.reason;
+    }
+
+    if (
+        typeof body.retryAfterSeconds === "number" &&
+        Number.isFinite(body.retryAfterSeconds) &&
+        body.retryAfterSeconds > 0
+    ) {
+        failure.retryAfterSeconds = body.retryAfterSeconds;
     }
 
     return failure;
@@ -332,6 +341,17 @@ export function createServerClient(tokenSource: SessionTokenSource) {
             previousQuestions: string[];
         }): Promise<ServerResult<QuizQuestionData>> {
             return postJson("/v1/quiz/question", request, DEFAULT_TIMEOUT_MS, parseQuizQuestion);
+        },
+
+        // Deletes the signed-in user on the server. No body, no Content-Type.
+        deleteAccount(): Promise<ServerResult<true>> {
+            return send({
+                method: "DELETE",
+                path: "/v1/account",
+                tokenSource,
+                timeoutMs: DEFAULT_TIMEOUT_MS,
+                parse: () => true,
+            });
         },
     };
 }

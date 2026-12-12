@@ -20,6 +20,15 @@ export function formatResetTime(iso) {
     });
 }
 export const SIGN_IN_MESSAGE = "Sign in to use AI Lecture Assistant.";
+// Shown when the server's rate limit refused a request. Ask, summary and quiz
+// are never retried automatically: the user tries again.
+function describeRateLimit(retryAfterSeconds) {
+    if (retryAfterSeconds === undefined) {
+        return "Too many requests. Please wait a moment and try again.";
+    }
+    const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
+    return `Too many requests. Please wait ${seconds} second${seconds === 1 ? "" : "s"} and try again.`;
+}
 // Chat, summary and quiz errors.
 export function describeFailure(failure) {
     const reset = formatResetTime(failure.resetsAt);
@@ -34,6 +43,8 @@ export function describeFailure(failure) {
             return `The free service has reached its limit for this month. It will be available again ${reset ?? "next month"}.`;
         case "quiz_set_invalid":
             return "This quiz is no longer available. Start a new quiz to keep practicing.";
+        case "rate_limited":
+            return describeRateLimit(failure.retryAfterSeconds);
         case "too_large":
             return "The lecture is too long to send in one request.";
         case "service_busy":
@@ -66,6 +77,8 @@ export function describeCaptureFailure(failure) {
             return "Part of the lecture was not transcribed: the AI service could not process it.";
         case "too_large":
             return "Part of the lecture was not transcribed: the audio segment was too large.";
+        case "rate_limited":
+            return "Part of the lecture was not transcribed: too many requests were sent to the server in a short time.";
         default:
             return "Part of the lecture was not transcribed because of an unexpected problem.";
     }

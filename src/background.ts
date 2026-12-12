@@ -120,6 +120,23 @@ async function stopCaptureInTab(tabId: number): Promise<void> {
   }
 }
 
+// After the account is deleted: stop any active capture (removing its UI) and
+// delete the stored transcript and chat, then let the offscreen document drop
+// the previous account's state.
+async function endLectureAfterAccountDeletion(): Promise<void> {
+  const capture = await CaptureStore.getCaptureState();
+
+  if (capture) {
+    await stopCaptureInTab(capture.tabId);
+  } else {
+    // No capture: endRecording still clears a transcript left behind.
+    await RecordingController.endRecording();
+    await CaptureErrorState.clearShownError();
+  }
+
+  await TabCaptureController.notifyAccountChanged();
+}
+
 // Withdrawing consent on the options page stops an active capture.
 chrome.storage.onChanged.addListener((changes, areaName) => {
   const change = changes[PRIVACY_CONSENT_STORAGE_KEY];
@@ -366,12 +383,13 @@ chrome.runtime.onMessage.addListener(
         return { ok: true };
       }
 
-      // Google sign-in for the server.
+      // Google sign-in for the server, and account deletion.
       if (
         msg &&
         (msg.type === "AUTH_SIGN_IN" ||
           msg.type === "AUTH_SIGN_OUT" ||
-          msg.type === "AUTH_STATUS")
+          msg.type === "AUTH_STATUS" ||
+          msg.type === "AUTH_DELETE_ACCOUNT")
       ) {
         if (!isFromOptionsPage(sender)) {
           console.warn("Blocked an account request from outside the options page");
@@ -385,6 +403,16 @@ chrome.runtime.onMessage.addListener(
 
         if (msg.type === "AUTH_STATUS") {
           return await ServerAuth.getStatus();
+        }
+
+        if (msg.type === "AUTH_DELETE_ACCOUNT") {
+          const response = await ServerAuth.deleteAccount();
+
+          if (response.ok) {
+            await endLectureAfterAccountDeletion();
+          }
+
+          return response;
         }
 
         const response =

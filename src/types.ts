@@ -21,6 +21,7 @@ type ExtensionMessageType =
   | "AUTH_SIGN_IN"
   | "AUTH_SIGN_OUT"
   | "AUTH_STATUS"
+  | "AUTH_DELETE_ACCOUNT"
   | "START_TAB_CAPTURE_INTERNAL"
   | "PAUSE_TAB_CAPTURE_INTERNAL"
   | "RESUME_TAB_CAPTURE_INTERNAL"
@@ -45,6 +46,7 @@ type ServerErrorKind =
   | "quota_exceeded"
   | "free_tier_paused"
   | "quiz_set_invalid"
+  | "rate_limited"
   | "not_signed_in"
   | "network"
   | "request_failed";
@@ -60,6 +62,8 @@ interface ServerFailure {
   quota?: QuotaKind;
   // quiz_set_invalid: not_found, expired or exhausted.
   reason?: string;
+  // rate_limited: how long to wait before the next request, if the server said.
+  retryAfterSeconds?: number;
 }
 
 type ServerResult<T> = { ok: true; data: T } | ServerFailure;
@@ -189,7 +193,8 @@ interface ServerUsage {
   freeTierResetsAt?: string;
 }
 
-// Response to AUTH_SIGN_IN, AUTH_SIGN_OUT and AUTH_STATUS (options page only).
+// Response to AUTH_SIGN_IN, AUTH_SIGN_OUT, AUTH_STATUS and AUTH_DELETE_ACCOUNT
+// (options page only).
 // The session token itself never leaves the background.
 interface AuthResponse {
   ok: boolean;

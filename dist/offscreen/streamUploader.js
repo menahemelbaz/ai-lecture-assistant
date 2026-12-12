@@ -17,12 +17,20 @@ const RETRYABLE_KINDS = new Set([
     "upstream_failed",
     "network",
 ]);
+// A rate-limited chunk waits as long as the server asks (default 10 s, at most
+// 60 s) and is sent again, up to 3 times. Packets that arrive meanwhile wait in
+// the queue, whose cap still applies.
+const RATE_LIMIT_DEFAULT_WAIT_MS = 10000;
+const RATE_LIMIT_MAX_WAIT_MS = 60000;
+const MAX_RATE_LIMIT_RETRIES = 3;
 // Used if a quota error arrives without a usable reset time.
 const FALLBACK_BLOCK_MS = 15 * 60 * 1000;
 let activeSessionId = null;
 let queue = [];
 let worker = null;
 let currentUpload = null;
+// Ends the wait before a retry early (the lecture session changed).
+let endRetryWait = null;
 // Set while the user's quota is used up: new audio is dropped until then.
 let uploadBlock = null;
 // Switches to a lecture session (null: none). Unsent audio of the previous
@@ -34,6 +42,24 @@ function setActiveSession(lectureSessionId) {
     activeSessionId = lectureSessionId;
     queue = [];
     currentUpload?.abort();
+    endRetryWait?.();
+}
+// Waits before a retry; a session change ends the wait at once.
+function waitBeforeRetry(ms) {
+    return new Promise((resolve) => {
+        const done = () => {
+            clearTimeout(timeoutId);
+            endRetryWait = null;
+            resolve();
+        };
+        const timeoutId = setTimeout(done, ms);
+        endRetryWait = done;
+    });
+}
+function rateLimitWaitMs(retryAfterSeconds) {
+    return retryAfterSeconds === undefined
+        ? RATE_LIMIT_DEFAULT_WAIT_MS
+        : Math.min(retryAfterSeconds * 1000, RATE_LIMIT_MAX_WAIT_MS);
 }
 // Tells the background about a failure so it can inform the user.
 async function reportFailure(failure) {
@@ -46,10 +72,13 @@ async function reportFailure(failure) {
     });
 }
 // One packet with its retries. Returns null if the lecture session ended or
-// changed in the meantime.
+// changed in the meantime. Rate-limit retries are counted apart from the
+// retries for other temporary failures.
 async function transcribe(item) {
     const wav = buildWavBuffer(item.packet, item.sampleRate);
-    for (let attempt = 0;; attempt += 1) {
+    let attempt = 0;
+    let rateLimitRetries = 0;
+    for (;;) {
         const controller = new AbortController();
         currentUpload = controller;
         const result = await ServerApi.transcribe(wav, controller.signal);
@@ -57,12 +86,25 @@ async function transcribe(item) {
         if (item.lectureSessionId !== activeSessionId) {
             return null;
         }
-        if (result.ok ||
-            !RETRYABLE_KINDS.has(result.errorKind) ||
-            attempt >= RETRY_DELAYS_MS.length) {
+        if (result.ok) {
             return result;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+        let delayMs;
+        if (result.errorKind === "rate_limited") {
+            if (rateLimitRetries >= MAX_RATE_LIMIT_RETRIES) {
+                return result;
+            }
+            rateLimitRetries += 1;
+            delayMs = rateLimitWaitMs(result.retryAfterSeconds);
+        }
+        else if (RETRYABLE_KINDS.has(result.errorKind) && attempt < RETRY_DELAYS_MS.length) {
+            delayMs = RETRY_DELAYS_MS[attempt];
+            attempt += 1;
+        }
+        else {
+            return result;
+        }
+        await waitBeforeRetry(delayMs);
         if (item.lectureSessionId !== activeSessionId) {
             return null;
         }

@@ -10,6 +10,9 @@ let isSignedIn: boolean | null = null;
 let hasConsent: boolean | null = null;
 let signingIn = false;
 let signingOut = false;
+// Account deletion: the in-card confirmation is open / the request is running.
+let confirmingDelete = false;
+let deletingAccount = false;
 
 let accountEmail = "";
 let accountUsage: ServerUsage | null = null;
@@ -19,6 +22,8 @@ let accountUsageError: string | null = null;
 let signInMessage: { text: string; isError: boolean } | null = null;
 // Result of the last failed sign-out, shown in the signed-in notice box.
 let signOutError: string | null = null;
+// Result of the last failed account deletion, shown under the confirmation.
+let deleteError: string | null = null;
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T | null {
     return document.getElementById(id) as T | null;
@@ -145,19 +150,20 @@ function renderNotice(): void {
     notice.classList.toggle("is-warning", current?.isWarning === true);
 }
 
-// The single consent block sits first in the signed-out view and last in the
-// signed-in view.
+// The single consent block sits first in the signed-out view and, in the
+// signed-in view, just above account deletion.
 function placeConsentBlock(signedIn: boolean): void {
     const block = byId("consent-block");
     const signedOutView = byId("account-signed-out");
     const signedInView = byId("account-signed-in");
+    const deleteSection = byId("delete-account");
 
-    if (!block || !signedOutView || !signedInView) {
+    if (!block || !signedOutView || !signedInView || !deleteSection) {
         return;
     }
 
     if (signedIn && block.parentElement !== signedInView) {
-        signedInView.appendChild(block);
+        signedInView.insertBefore(block, deleteSection);
     } else if (!signedIn && block.parentElement !== signedOutView) {
         signedOutView.prepend(block);
     }
@@ -211,12 +217,39 @@ function render(): void {
 
     const signOutButton = byId<HTMLButtonElement>("sign-out-button");
     if (signOutButton) {
-        signOutButton.disabled = signingOut;
+        signOutButton.disabled = signingOut || deletingAccount;
         signOutButton.textContent = signingOut ? "Signing out…" : "Sign out";
     }
 
     renderUsage();
     renderNotice();
+    renderDeleteAccount();
+}
+
+function renderDeleteAccount(): void {
+    const deleteButton = byId<HTMLButtonElement>("delete-account-button");
+    if (deleteButton) {
+        deleteButton.hidden = confirmingDelete;
+        deleteButton.disabled = signingOut;
+    }
+
+    const confirm = byId("delete-confirm");
+    if (confirm) {
+        confirm.hidden = !confirmingDelete;
+    }
+
+    const confirmButton = byId<HTMLButtonElement>("delete-confirm-button");
+    if (confirmButton) {
+        confirmButton.disabled = deletingAccount;
+        confirmButton.textContent = deletingAccount ? "Deleting…" : "Delete";
+    }
+
+    const cancelButton = byId<HTMLButtonElement>("delete-cancel-button");
+    if (cancelButton) {
+        cancelButton.disabled = deletingAccount;
+    }
+
+    setText("delete-message", deleteError ?? "");
 }
 
 // ---- Privacy consent ----
@@ -261,7 +294,7 @@ async function saveConsent(checkbox: HTMLInputElement): Promise<void> {
 // sends AUTH_* messages and shows the email and today's usage.
 
 function sendAuthMessage(
-    type: "AUTH_SIGN_IN" | "AUTH_SIGN_OUT" | "AUTH_STATUS"
+    type: "AUTH_SIGN_IN" | "AUTH_SIGN_OUT" | "AUTH_STATUS" | "AUTH_DELETE_ACCOUNT"
 ): Promise<AuthResponse> {
     return new Promise((resolve) => {
         chrome.runtime.sendMessage({ type }, (response: AuthResponse | undefined) => {
@@ -285,6 +318,11 @@ function applyAccount(response: AuthResponse): void {
     accountEmail = isSignedIn ? response.email ?? "" : "";
     accountUsage = isSignedIn ? response.usage ?? null : null;
     accountUsageError = isSignedIn && !response.usage ? response.usageError ?? null : null;
+
+    if (!isSignedIn) {
+        confirmingDelete = false;
+        deleteError = null;
+    }
 }
 
 async function refreshAccount(): Promise<void> {
@@ -356,11 +394,67 @@ async function signOut(): Promise<void> {
     }
 }
 
+// ---- Account deletion ----
+// Two steps inside the card: "Delete account" opens the confirmation, whose
+// "Delete" sends AUTH_DELETE_ACCOUNT. The privacy consent is left as it is.
+
+function openDeleteConfirmation(): void {
+    deleteError = null;
+    confirmingDelete = true;
+    render();
+    // Cancel is the safe default for keyboard users.
+    byId("delete-cancel-button")?.focus();
+}
+
+function closeDeleteConfirmation(): void {
+    if (deletingAccount) {
+        return;
+    }
+
+    deleteError = null;
+    confirmingDelete = false;
+    render();
+    byId("delete-account-button")?.focus();
+}
+
+async function deleteAccount(): Promise<void> {
+    if (deletingAccount) {
+        return;
+    }
+
+    deleteError = null;
+    deletingAccount = true;
+    render();
+
+    try {
+        const response = await sendAuthMessage("AUTH_DELETE_ACCOUNT");
+
+        if (!response.ok) {
+            deleteError = response.error ?? "Your account was not deleted. Please try again.";
+            return;
+        }
+
+        confirmingDelete = false;
+        signOutError = null;
+        signInMessage = {
+            text: "Your account was deleted.",
+            isError: false,
+        };
+        applyAccount({ ok: true, signedIn: false });
+    } finally {
+        deletingAccount = false;
+        render();
+    }
+}
+
 // Wire up the page (module scripts run after the document is parsed).
 void refreshAccount();
 
 byId("sign-in-button")?.addEventListener("click", () => void signIn());
 byId("sign-out-button")?.addEventListener("click", () => void signOut());
+byId("delete-account-button")?.addEventListener("click", openDeleteConfirmation);
+byId("delete-cancel-button")?.addEventListener("click", closeDeleteConfirmation);
+byId("delete-confirm-button")?.addEventListener("click", () => void deleteAccount());
 
 const consentCheckbox = byId("privacy-consent");
 
