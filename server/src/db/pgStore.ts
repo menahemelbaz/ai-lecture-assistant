@@ -3,12 +3,13 @@
 // push a counter past its limit.
 
 import type pg from "pg";
-import type {
-    DailyUsage,
-    QuizQuestionSlot,
-    StoredUser,
-    UsageCounter,
-    UsageStore,
+import {
+    googleSubHash,
+    type DailyUsage,
+    type QuizQuestionSlot,
+    type StoredUser,
+    type UsageCounter,
+    type UsageStore,
 } from "./store.js";
 
 // Column names come only from this fixed map, never from input.
@@ -64,6 +65,74 @@ export class PgUsageStore implements UsageStore {
 
     async deleteSession(tokenHash: Buffer): Promise<void> {
         await this.pool.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
+    }
+
+    async deleteUser(userId: string, day: string): Promise<boolean> {
+        const client = await this.pool.connect();
+
+        try {
+            await client.query("BEGIN");
+
+            // Locking the user row also blocks new daily_usage rows for it
+            // (their foreign-key check) until the deletion commits.
+            const user = await client.query<{ google_sub: string }>(
+                "SELECT google_sub FROM users WHERE id = $1 FOR UPDATE",
+                [userId]
+            );
+
+            if (!user.rows[0]) {
+                await client.query("ROLLBACK");
+                return false;
+            }
+
+            const usage = await client.query<{ audio_seconds: string; ai_actions: number }>(
+                `SELECT audio_seconds, ai_actions FROM daily_usage
+                 WHERE user_id = $1 AND day = $2 FOR UPDATE`,
+                [userId, day]
+            );
+            const today = usage.rows[0];
+
+            if (today && (Number(today.audio_seconds) > 0 || today.ai_actions > 0)) {
+                // A second deletion the same day: the new account's usage
+                // already includes what was restored from the first one.
+                await client.query(
+                    `INSERT INTO deleted_account_usage (google_sub_hash, day, audio_seconds, ai_actions)
+                     VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (google_sub_hash, day) DO UPDATE SET
+                        audio_seconds = GREATEST(deleted_account_usage.audio_seconds, EXCLUDED.audio_seconds),
+                        ai_actions = GREATEST(deleted_account_usage.ai_actions, EXCLUDED.ai_actions)`,
+                    [googleSubHash(user.rows[0].google_sub), day, today.audio_seconds, today.ai_actions]
+                );
+            }
+
+            await client.query("DELETE FROM deleted_account_usage WHERE day < $1", [day]);
+            await client.query("DELETE FROM users WHERE id = $1", [userId]);
+            await client.query("COMMIT");
+            return true;
+        } catch (err) {
+            await client.query("ROLLBACK").catch(() => {});
+            throw err;
+        } finally {
+            client.release();
+        }
+    }
+
+    async restoreDeletedUsage(userId: string, googleSub: string, day: string): Promise<void> {
+        // DELETE ... RETURNING hands the kept row to exactly one sign-in.
+        await this.pool.query(
+            `WITH old AS (
+                DELETE FROM deleted_account_usage WHERE day < $3::date
+             ), kept AS (
+                DELETE FROM deleted_account_usage WHERE google_sub_hash = $2 AND day = $3::date
+                RETURNING audio_seconds, ai_actions
+             )
+             INSERT INTO daily_usage (user_id, day, audio_seconds, ai_actions)
+             SELECT $1::uuid, $3::date, audio_seconds, ai_actions FROM kept
+             ON CONFLICT (user_id, day) DO UPDATE SET
+                audio_seconds = daily_usage.audio_seconds + EXCLUDED.audio_seconds,
+                ai_actions = daily_usage.ai_actions + EXCLUDED.ai_actions`,
+            [userId, googleSubHash(googleSub), day]
+        );
     }
 
     async reserve(

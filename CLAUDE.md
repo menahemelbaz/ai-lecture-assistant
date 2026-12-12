@@ -2,15 +2,23 @@
 
 ## Project overview
 
-This repository contains a Chrome extension (mainly under `src/`) and its
-backend (`server/`).
+This repository contains a Chrome extension (Manifest V3, mainly under `src/`)
+and its backend (`server/`, deployed on Render at
+`https://lecture-assistant-server.onrender.com`).
 
-Users sign in with Google. Every AI request goes from the extension to the
-server, which calls OpenAI with the owner's key and enforces daily quotas. The
-extension holds no OpenAI key, prompts or model names.
+Users sign in with Google. Every AI request (transcription, chat, summary,
+quiz) goes from the extension to the server, which calls OpenAI with the
+owner's key and enforces rate limits, daily quotas and a monthly free-tier
+ceiling. The extension holds no OpenAI key, prompts or model names.
+
+- `docs/server-plan.md` — the plan: decisions, quotas, deadlines and step
+  status. It and the code are the source of truth.
+- `server/README.md` — server setup, configuration and API reference.
+- `PRIVACY.md` — the privacy policy; keep it true to the code.
+- `render.yaml` — Render Blueprint (web service + Postgres, Frankfurt).
 
 The version in the Chrome Web Store (1.1.0) still calls OpenAI directly with
-the user's own key. The server-based version is released in step 5 of
+the user's own key. The server-based version (2.0.0) is released in step 5 of
 `docs/server-plan.md`.
 
 ## Working with the owner
@@ -32,17 +40,23 @@ the user's own key. The server-based version is released in step 5 of
 - Node.js 22 + TypeScript + Fastify; its own `package.json`, `tsconfig.json`
   and `node_modules`, independent of the extension build. See `server/README.md`.
 - The server exposes feature endpoints (transcribe, ask, summary, quiz topics,
-  quiz question), never a generic OpenAI proxy. Prompts (`server/src/prompts.ts`)
+  quiz question) plus sign-in, usage and account deletion, never a generic
+  OpenAI proxy. Prompts (`server/src/prompts.ts`)
   and model names live on the server; clients must not be able to choose them.
 - The migration plan, decisions and step status are in `docs/server-plan.md`.
-- All cost limits live in `server/src/config.ts`. Every new endpoint or field
-  needs a size limit, checked before any OpenAI call.
+- All cost and rate limits live in `server/src/config.ts`. Every new endpoint
+  or field needs a size limit, checked before any OpenAI call. Secured routes
+  are rate-limited per user, public ones per IP (`server/src/rateLimit.ts`).
 - Never log request bodies, transcripts, audio or auth headers.
 - The server stores no audio or transcripts.
 - Postgres via `pg` (no ORM); `DATABASE_URL` is required. Schema changes are
   new files in `server/migrations/NNN_name.sql` (applied at startup, never edit
-  an applied one). The database holds users, usage counters, estimated costs
-  and quiz-set ids only: never transcripts, audio or prompts.
+  an applied one). The database holds users, sessions (token hashes only),
+  usage counters, estimated costs and quiz-set ids only: never transcripts,
+  audio, questions, answers or prompts. A change to what is stored or logged
+  must also update `PRIVACY.md`.
+- `DEV_AUTH_TOKEN` is optional and for local smoke tests only; it is not set
+  on Render.
 - Run `npm test` in `server/` after server changes.
 
 ## Browser extension structure
@@ -65,10 +79,11 @@ the user's own key. The server-based version is released in step 5 of
 - `src/options/` — extension settings interface (Google account, daily usage,
   privacy consent)
 - `src/types.ts` — shared TypeScript types
-- `scripts/copy-assets.mjs` — copies static assets (.html, .css) into `dist/`
-- `style/` — stylesheets
-- `assets/` and `images/` — static assets
-- `dist/` — generated build output; never edit directly
+- `style/` — stylesheets for the in-page panels
+- `vendor/katex/` — bundled KaTeX (math rendering), loaded locally
+- `assets/` — store screenshots; `images/` — extension icons and logo
+- `dist/` — generated build output (`npm run build`: `tsc`, then the options
+  page HTML/CSS are copied); never edit directly
 
 ## API and data handling
 
@@ -91,9 +106,11 @@ the user's own key. The server-based version is released in step 5 of
 
 ## Security rules
 
-- Never commit API keys, tokens, passwords or user data.
+- Never commit API keys, tokens, passwords or user data. The extension has no
+  OpenAI key; do not add one or call OpenAI from it.
 - Do not add browser permissions without explaining why.
-- Never expose the session token to content scripts or page context.
+- Never expose the session token to content scripts, the options page or page
+  context, and never log it.
 - Treat the transcript and generated summaries as private user data.
 
 ## Development rules

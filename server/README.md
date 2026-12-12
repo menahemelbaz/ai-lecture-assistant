@@ -5,11 +5,10 @@ requests from the extension, calls OpenAI with the server's own key, and returns
 the results. Prompts and model choice live here, so the extension can only ask
 for a feature, never send its own prompt or pick a model.
 
-**Status:** step 3 of the migration (Google sign-in and sessions on top of
-step 2's Postgres, daily quotas and free-tier ceiling). Deployed on Render at
-`https://lecture-assistant-server.onrender.com`. The extension signs in from
-its options page; its AI features switch to the server in step 4. Payments
-come later.
+**Status:** step 5 of the migration (account deletion and rate limiting on
+top of Google sign-in, Postgres, daily quotas and the free-tier ceiling).
+Deployed on Render at `https://lecture-assistant-server.onrender.com`; the
+extension uses it for every AI feature since step 4. Payments come later.
 
 ## What the server stores
 
@@ -17,10 +16,13 @@ In Postgres: users (id, Google subject, email, plan), sign-in sessions (only
 a SHA-256 of each session token, never the token), per-user daily
 usage counters (audio seconds, AI actions, estimated cost), the month's total
 estimated free-tier cost, and quiz sets (id, owner, creation time, questions
-used). Audio and transcripts are processed per request and never written to
-the database, disk or logs. Logs contain the request method, URL, status, the
-internal user id and per-call usage numbers (audio seconds, token counts,
-estimated cost), never request bodies, emails or headers.
+used), and, after an account is deleted, that day's audio seconds and AI
+actions under a SHA-256 of the Google subject until the Israel day ends (see
+`DELETE /v1/account`). Audio and transcripts are processed per request and
+never written to the database, disk or logs. Logs contain the request method,
+URL, status, response time, the client IP address (Fastify's default request
+log), the internal user id and per-call usage numbers (audio seconds, token
+counts, estimated cost), never request bodies, emails or headers.
 
 ## Run locally
 
@@ -127,8 +129,8 @@ Expired sessions are deleted when that user signs in again.
 
 **Dev token (optional):** if `DEV_AUTH_TOKEN` is set (≥ 32 chars) and the
 bearer token is not a valid session, a timing-safe match maps the request to
-the `'dev'` user (used by `scripts/smoke.mjs`). Unset = disabled. It will be
-removed from Render after step 4. Generate one with:
+the `'dev'` user (used by `scripts/smoke.mjs`). Unset = disabled. It is not
+set on Render (removed Dec 12, 2026); use it for local runs. Generate one with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -148,6 +150,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `FREE_DAILY_AUDIO_MINUTES` | `60` | Free plan: transcription minutes per Israel day. |
 | `FREE_DAILY_AI_ACTIONS` | `15` | Free plan: AI actions per Israel day. |
 | `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
+| `RATE_LIMIT_PER_USER_PER_MINUTE` | `60` | Secured `/v1` requests per signed-in user per minute. |
+| `RATE_LIMIT_SIGN_IN_PER_IP_PER_MINUTE` | `20` | `POST /v1/auth/google` per client IP per minute. |
+| `RATE_LIMIT_UNAUTHENTICATED_PER_IP_PER_MINUTE` | `60` | Requests that fail authentication, per client IP per minute. |
 | `PROMPT_CACHE_KEY_ENABLED` | `true` | Send OpenAI a hashed per-user, per-feature `prompt_cache_key`. Set `false` if the model rejects it. |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Listen address (Render sets `PORT`). |
 | `CHAT_MODEL` | `gpt-6-luna` | Model for ask, summary and quiz. |
@@ -171,6 +176,7 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `GET /v1/config` | — | `{ ok, limits: { maxTranscriptChars, maxQuestionChars, maxAudioSeconds } }` |
 | `POST /v1/auth/google` (public) | `{ idToken, nonce }` (token ≤ 4096 chars, JWT shape; nonce 16–128 base64url chars; body ≤ 8 KB) | `{ ok, sessionToken, expiresAt, email }` |
 | `POST /v1/auth/logout` | — | `{ ok }` (deletes the current session; dev token: just `ok`) |
+| `DELETE /v1/account` | — | `{ ok: true }`: deletes the user and (cascade) all sessions, daily usage rows and quiz sets. Today's audio seconds and AI actions are kept under the SHA-256 of the Google subject until midnight Israel time and given back if the same Google account signs in again that day, so deleting does not reset the daily quota. The monthly free-tier total is not per user and stays. Dev token: 400 `invalid_request`. |
 | `POST /v1/transcribe` | raw WAV, `Content-Type: audio/wav` (mono, 16-bit PCM) | `{ ok, text, seconds }` |
 | `POST /v1/ask` | `{ question, transcript }` | `{ ok, answer }` |
 | `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
@@ -186,6 +192,7 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `too_large` | 413 | Body over 1 MB, a field over its limit, audio chunk too long |
 | `unsupported_audio` | 400 | Not mono 16-bit PCM WAV |
 | `quota_exceeded` | 429 | Daily quota used up. Adds `quota: "audio" \| "ai_actions"` and `resetsAt` (next midnight, Israel time, ISO). |
+| `rate_limited` | 429 | Too many requests (see "Rate limiting"). Adds `retryAfterSeconds`; the `Retry-After` header has the same value. |
 | `free_tier_paused` | 429 | Monthly free-tier budget spent. Adds `resetsAt` (1st of next month, Israel time). |
 | `quiz_set_invalid` | 409 | `quizSetId` unknown / another user's, expired, or all 5 questions used. Adds `reason: "not_found" \| "expired" \| "exhausted"`. |
 | `service_busy` | 503 | OpenAI rate-limited the server's account; or, on `/v1/auth/google`, Google's keys could not be fetched |
@@ -203,7 +210,46 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 5. Audio duration is measured by the server from the WAV header, never taken
    from the client.
 6. Per-user daily quotas and the monthly free-tier ceiling (see "Quotas").
-   Per-user / per-IP request rate limiting comes in step 5.
+7. Request rate limiting (below).
+
+### Rate limiting
+
+An in-memory fixed-window counter (`src/rateLimit.ts`, one minute per key;
+the service runs as a single instance, so each instance would count on its
+own if that changes). Limits are in `src/config.ts`:
+
+- every secured `/v1` request: 60 per minute per signed-in user (normal use is
+  about 2 transcription uploads a minute plus retries and feature calls);
+- `POST /v1/auth/google`: 20 per minute per client IP;
+- requests that fail authentication: 60 per minute per client IP. A signed-in
+  request is never counted per IP, so students behind one campus IP do not
+  limit each other.
+- `/health` and `GET /v1/config` are not limited: both are static (no
+  database, no OpenAI call).
+
+A refused request gets 429 `rate_limited` with `Retry-After`, before any
+database quota change or OpenAI call.
+
+**Client IP behind Render (known limitation):** `trustProxy: true` makes
+`request.ip` the leftmost `X-Forwarded-For` address. Render appends to a
+client-supplied `X-Forwarded-For` rather than replacing it, so a client can
+choose its own key for the per-IP limits (sign-in and failed-auth requests).
+Per-user limits are not affected.
+
+To fix it, measure how many proxies Render puts in front of the app and set
+`trustProxy` to that number (`request.ip` is then the address that many hops
+from the right, which a client cannot forge):
+
+1. Find your public IP (e.g. `curl https://api.ipify.org`).
+2. Send `curl -H "X-Forwarded-For: 192.0.2.1"
+   https://lecture-assistant-server.onrender.com/health` and look at
+   `remoteAddress` in that request's Render log line. With `trustProxy: true`
+   it should show `192.0.2.1` (spoofed).
+3. Deploy with `trustProxy: 1` and repeat step 2. If `remoteAddress` is your
+   public IP, 1 is the hop count; if it is a Render/Cloudflare address, try
+   2, and so on.
+4. Keep the number that gives your real IP while the spoofed header is sent,
+   and update the per-IP test notes here.
 
 ## Deploy to Render
 
@@ -211,11 +257,9 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
    `render.yaml` (repo root): a web service (Frankfurt, `0.5c-512mb` =
    Starter) built from `server/`, and a Postgres 17 database (`0.1c-256mb` =
    Basic-256mb) reachable only from the service.
-2. Fill in the prompted variables: `OPENAI_API_KEY` (the server's own
-   OpenAI project) and, optionally, `DEV_AUTH_TOKEN` (a fresh random token,
-   not the local one; leave it out to disable dev auth). `DATABASE_URL` comes
-   from the database and `GOOGLE_CLIENT_ID` from `render.yaml`
-   automatically.
+2. Fill in the prompted variable `OPENAI_API_KEY` (the server's own OpenAI
+   project). `DATABASE_URL` comes from the database and `GOOGLE_CLIENT_ID`
+   from `render.yaml` automatically. `DEV_AUTH_TOKEN` is not used on Render.
 3. Optional: to change the free-tier ceiling or the daily limits, add
    `FREE_TIER_MONTHLY_BUDGET_USD` (default 50), `FREE_DAILY_AUDIO_MINUTES` or
    `FREE_DAILY_AI_ACTIONS` in the service's Environment settings (they are not
@@ -223,9 +267,8 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 4. After the deploy, the log shows `migrations_done`, and
    `curl https://<service>.onrender.com/health` returns `{"ok":true}`.
 5. Smoke test against it: `SMOKE_URL=https://<service>.onrender.com` plus
-   `DEV_AUTH_TOKEN` set to the Render token (or `SMOKE_TOKEN` set to a session
-   token from a real sign-in; variables already in the environment take
-   precedence over `--env-file`), then
+   `SMOKE_TOKEN` set to a session token from a real sign-in (variables
+   already in the environment take precedence over `--env-file`), then
    `node --env-file=.env scripts/smoke.mjs chunk.wav`.
 
 ## Layout
@@ -238,6 +281,7 @@ src/
   auth.ts         resolves the user (session token → user; optional dev token → 'dev' user)
   google.ts       Google ID-token verification (jose, cached JWKS; injectable for tests)
   quota.ts        daily quotas, free-tier ceiling, cost estimates
+  rateLimit.ts    in-memory per-user / per-IP request rate limits
   time.ts         Israel-time day / month boundaries (DST-safe)
   db/             UsageStore interface, Postgres + in-memory stores, pool, migration runner
   ai.ts           provider interfaces (chat, transcription)
@@ -245,7 +289,8 @@ src/
   prompts.ts      prompts for every feature (moved from the extension)
   wav.ts          WAV header parsing / duration
   errors.ts       error response helpers
-  routes/         auth (Google sign-in, logout), transcribe, chat features (ask, summary, quiz), usage
+  routes/         auth (Google sign-in, logout), account deletion, transcribe,
+                  chat features (ask, summary, quiz), usage
 migrations/       plain SQL migrations, applied at startup
 test/             unit + route tests with fake providers, the in-memory store and a
                   locally generated "Google" key pair (no calls to Google);

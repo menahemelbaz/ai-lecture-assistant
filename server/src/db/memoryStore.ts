@@ -3,12 +3,13 @@
 // the single SQL statements of the Postgres store.
 
 import { randomUUID } from "node:crypto";
-import type {
-    DailyUsage,
-    QuizQuestionSlot,
-    StoredUser,
-    UsageCounter,
-    UsageStore,
+import {
+    googleSubHash,
+    type DailyUsage,
+    type QuizQuestionSlot,
+    type StoredUser,
+    type UsageCounter,
+    type UsageStore,
 } from "./store.js";
 
 interface DailyRow extends DailyUsage {
@@ -34,6 +35,8 @@ export class MemoryUsageStore implements UsageStore {
     readonly daily = new Map<string, DailyRow>(); // by `${userId}|${day}`
     readonly monthly = new Map<string, number>(); // by month
     readonly quizSets = new Map<string, QuizSetRow>();
+    // Kept same-day usage of deleted accounts, by `${googleSubHash hex}|${day}`.
+    readonly deletedUsage = new Map<string, DailyUsage>();
 
     private dailyRow(userId: string, day: string): DailyRow {
         const key = `${userId}|${day}`;
@@ -92,6 +95,75 @@ export class MemoryUsageStore implements UsageStore {
 
     async deleteSession(tokenHash: Buffer): Promise<void> {
         this.sessions.delete(tokenHash.toString("hex"));
+    }
+
+    async deleteUser(userId: string, day: string): Promise<boolean> {
+        const entry = [...this.users].find(([, user]) => user.id === userId);
+
+        if (!entry) {
+            return false;
+        }
+
+        const [googleSub] = entry;
+        const today = this.daily.get(`${userId}|${day}`);
+
+        if (today && (today.audioSeconds > 0 || today.aiActions > 0)) {
+            const key = `${googleSubHash(googleSub).toString("hex")}|${day}`;
+            const kept = this.deletedUsage.get(key);
+            this.deletedUsage.set(key, {
+                audioSeconds: Math.max(kept?.audioSeconds ?? 0, today.audioSeconds),
+                aiActions: Math.max(kept?.aiActions ?? 0, today.aiActions),
+            });
+        }
+
+        this.deleteDeletedUsageBefore(day);
+
+        // What ON DELETE CASCADE does in Postgres.
+        this.users.delete(googleSub);
+        this.emails.delete(userId);
+
+        for (const [hash, session] of this.sessions) {
+            if (session.userId === userId) {
+                this.sessions.delete(hash);
+            }
+        }
+
+        for (const key of this.daily.keys()) {
+            if (key.startsWith(`${userId}|`)) {
+                this.daily.delete(key);
+            }
+        }
+
+        for (const [id, set] of this.quizSets) {
+            if (set.userId === userId) {
+                this.quizSets.delete(id);
+            }
+        }
+
+        return true;
+    }
+
+    async restoreDeletedUsage(userId: string, googleSub: string, day: string): Promise<void> {
+        this.deleteDeletedUsageBefore(day);
+
+        const key = `${googleSubHash(googleSub).toString("hex")}|${day}`;
+        const kept = this.deletedUsage.get(key);
+
+        if (kept) {
+            this.deletedUsage.delete(key);
+            const row = this.dailyRow(userId, day);
+            row.audioSeconds += kept.audioSeconds;
+            row.aiActions += kept.aiActions;
+        }
+    }
+
+    private deleteDeletedUsageBefore(day: string): void {
+        for (const key of this.deletedUsage.keys()) {
+            // YYYY-MM-DD compares correctly as a string.
+            if (key.slice(key.indexOf("|") + 1) < day) {
+                this.deletedUsage.delete(key);
+            }
+        }
     }
 
     async reserve(
