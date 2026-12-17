@@ -1,4 +1,6 @@
 import { StreamUploader } from "./streamUploader.js";
+import { measureSilence } from "./silenceDetector.js";
+import { sendToBackground } from "./backgroundMessages.js";
 const TARGET_SAMPLE_RATE = 16000;
 /** Samples per audio callback (the ScriptProcessor buffer size). */
 const BLOCK_SAMPLES = 4096;
@@ -10,6 +12,11 @@ const BYTES_PER_SAMPLE = 2;
 /** Less buffered audio than this is not worth sending before an AI request. */
 const MIN_FLUSH_SECONDS = 3;
 const FLUSH_WAIT_MS = 5000;
+/**
+ * Silent capture (while the video plays) after which the user is told that no
+ * sound arrives. About 60 s: two full packets, each just under 30 s.
+ */
+const SILENCE_NOTICE_SECONDS = 55;
 let capturedStream = null;
 let audioContext = null;
 let sourceNode = null;
@@ -23,6 +30,10 @@ let bufferedTimes = [];
 let isCapturing = false;
 /** The lecture session the buffered audio belongs to. */
 let lectureSessionId = null;
+/** Captured seconds since the last packet with sound (paused time not included). */
+let silentStreakSeconds = 0;
+/** The "no sound" notice was sent for the current silence streak. */
+let silenceNoticeSent = false;
 function resetBufferedAudio() {
     bufferedChunks = [];
     bufferedTimes = [];
@@ -47,11 +58,54 @@ function getCurrentSampleRate() {
 function getMaxPacketSamples(sampleRate) {
     return Math.min(Math.floor(sampleRate * MAX_PACKET_SECONDS), Math.floor((MAX_PACKET_BYTES - WAV_HEADER_BYTES) / BYTES_PER_SAMPLE));
 }
-/** Hands the buffered audio to the uploader without waiting for it. */
+/** Asks the background to show or remove the "no sound" notice. */
+function notifySilence(silent) {
+    sendToBackground({
+        type: "AUDIO_SILENCE",
+        silent,
+        lectureSessionId: lectureSessionId ?? undefined,
+    }).catch((error) => {
+        console.warn("Could not report silent audio:", error);
+    });
+}
+/**
+ * Counts silent capture time. The notice is sent once per streak; audio with
+ * sound ends the streak and removes the notice.
+ */
+function trackSilence(measurement) {
+    if (!measurement.silent) {
+        silentStreakSeconds = 0;
+        if (silenceNoticeSent) {
+            silenceNoticeSent = false;
+            notifySilence(false);
+        }
+        return;
+    }
+    silentStreakSeconds += measurement.totalSeconds;
+    if (!silenceNoticeSent && silentStreakSeconds >= SILENCE_NOTICE_SECONDS) {
+        silenceNoticeSent = true;
+        notifySilence(true);
+    }
+}
+/**
+ * Hands the buffered audio to the uploader without waiting for it. A silent
+ * packet is dropped: it would only use up transcription minutes. Dropping it
+ * changes no upload or error state.
+ */
 function queueBufferedAudio() {
     const packet = takeBufferedAudio();
-    if (packet && lectureSessionId !== null) {
-        StreamUploader.queueUpload(packet, getCurrentSampleRate(), lectureSessionId);
+    if (!packet || lectureSessionId === null) {
+        return;
+    }
+    const sampleRate = getCurrentSampleRate();
+    const measurement = measureSilence(packet, sampleRate);
+    console.debug(`Audio packet ${measurement.totalSeconds.toFixed(1)} s: ` +
+        `max window RMS ${measurement.maxWindowRms.toFixed(4)}, ` +
+        `voiced ${measurement.voicedSeconds.toFixed(1)} s, ` +
+        (measurement.silent ? "skipped (silent)" : "sent"));
+    trackSilence(measurement);
+    if (!measurement.silent) {
+        StreamUploader.queueUpload(packet, sampleRate, lectureSessionId);
     }
 }
 /** Disconnect each node independently because the graph may be partially initialized. */
@@ -160,13 +214,17 @@ async function resumeTabCapture(sessionId) {
     }
     if (sessionId !== lectureSessionId) {
         resetBufferedAudio();
+        silentStreakSeconds = 0;
         lectureSessionId = sessionId;
         StreamUploader.setActiveSession(sessionId);
     }
     await audioContext.resume();
     isCapturing = true;
 }
-/** Transcribes the audio buffered so far, so an AI request covers it. */
+/**
+ * Transcribes the audio buffered so far, so an AI request covers it. Silent
+ * audio is dropped, so the wait is only for uploads already running.
+ */
 async function flushPendingAudio() {
     if (bufferedSamples >= MIN_FLUSH_SECONDS * getCurrentSampleRate()) {
         queueBufferedAudio();
@@ -180,6 +238,8 @@ async function flushPendingAudio() {
 async function stopTabCapture() {
     isCapturing = false;
     lectureSessionId = null;
+    silentStreakSeconds = 0;
+    silenceNoticeSent = false;
     resetBufferedAudio();
     StreamUploader.setActiveSession(null);
     if (processorNode) {

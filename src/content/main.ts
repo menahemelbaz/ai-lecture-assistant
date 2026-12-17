@@ -94,7 +94,7 @@ function showCaptureBanner(
   message: string,
   kind: "error" | "notice",
   action?: { label: string; onClick: () => void },
-): void {
+): HTMLDivElement {
   // Reuse a single banner element so repeated errors don't stack.
   dismissCaptureError();
 
@@ -137,6 +137,8 @@ function showCaptureBanner(
   banner.appendChild(closeButton);
 
   document.body.appendChild(banner);
+
+  return banner;
 }
 
 /** Describes a transcription problem, with a shortcut to the options page. */
@@ -161,6 +163,29 @@ function dismissCaptureNotice(): void {
   }
 }
 
+/**
+ * The "no sound" notice. It never replaces a capture error: that error would
+ * not be shown again until a chunk is transcribed, and silent audio is not sent.
+ */
+function showSilenceNotice(message: string): void {
+  const banner = document.getElementById("lecture-capture-error");
+
+  if (banner?.dataset.kind === "error") {
+    return;
+  }
+
+  showCaptureBanner(message, "notice").dataset.notice = "silence";
+}
+
+/** Removes the "no sound" notice, but no other notice or error. */
+function dismissSilenceNotice(): void {
+  const banner = document.getElementById("lecture-capture-error");
+
+  if (banner?.dataset.notice === "silence") {
+    banner.remove();
+  }
+}
+
 // Exposes content-script UI controls to the extension message handlers.
 window.ContentUI = {
   showExtensionButtons,
@@ -169,6 +194,8 @@ window.ContentUI = {
   showCaptureError,
   showCaptureNotice,
   dismissCaptureNotice,
+  showSilenceNotice,
+  dismissSilenceNotice,
   openOptionsPage,
 };
 
