@@ -1,7 +1,9 @@
-// How far into the kept part to look for a word boundary.
+/** How far into the kept part to look for a word boundary. */
 const MAX_BOUNDARY_SEARCH = 200;
-// The server caps the transcript length. A longer lecture is sent from its end
-// (the most recent part), starting at a word boundary.
+/**
+ * The server caps the transcript length. A longer lecture is sent from its end
+ * (the most recent part), starting at a word boundary.
+ */
 export function keepRecentTranscript(transcript, maxChars) {
     const cleaned = transcript.trim();
     if (cleaned.length <= maxChars) {

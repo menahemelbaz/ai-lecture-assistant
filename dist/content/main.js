@@ -1,12 +1,12 @@
 "use strict";
-// Tracks the video element currently connected to the recording listeners.
+/** Tracks the video element currently connected to the recording listeners. */
 let currentVideo = null;
-// Prevents the floating controls from being created more than once.
+/** Prevents the floating controls from being created more than once. */
 let areButtonsCreated = false;
 function findVideoElement() {
     return document.querySelector("video");
 }
-// Connects recording listeners whenever a new video element is detected.
+/** Connects recording listeners whenever a new video element is detected. */
 function attachRecordingListeners(video) {
     if (currentVideo === video) {
         return;
@@ -25,7 +25,7 @@ function attachRecordingListeners(video) {
     video.addEventListener("ended", updatePlayback);
     updatePlayback();
 }
-// Creates the extension controls once after capture is activated or restored.
+/** Creates the extension controls once after capture is activated or restored. */
 function showExtensionButtons() {
     if (areButtonsCreated) {
         return;
@@ -33,7 +33,7 @@ function showExtensionButtons() {
     Manager.setupExtension();
     areButtonsCreated = true;
 }
-// Removes every injected UI element so stale session content cannot reappear.
+/** Removes every injected UI element so stale session content cannot reappear. */
 function hideExtensionButtons() {
     const ids = [
         "wrapper-main-button",
@@ -53,22 +53,26 @@ function hideExtensionButtons() {
 function hasVideo() {
     return findVideoElement() !== null;
 }
-// Removes the capture-error banner if it is currently shown.
+/** Removes the capture-error banner if it is currently shown. */
 function dismissCaptureError() {
     const banner = document.getElementById("lecture-capture-error");
     if (banner) {
         banner.remove();
     }
 }
-// The options page holds sign-in and today's usage. Content scripts cannot open
-// it themselves, so the background does.
+/**
+ * The options page holds sign-in and today's usage. Content scripts cannot open
+ * it themselves, so the background does.
+ */
 function openOptionsPage() {
     chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" }, () => {
         void chrome.runtime.lastError;
     });
 }
-// Builds the banner shared by capture errors and notices. It stays until the
-// user dismisses it; `action` adds a button under the text.
+/**
+ * Builds the banner shared by capture errors and notices. It stays until the
+ * user dismisses it; `action` adds a button under the text.
+ */
 function showCaptureBanner(message, kind, action) {
     // Reuse a single banner element so repeated errors don't stack.
     dismissCaptureError();
@@ -104,18 +108,18 @@ function showCaptureBanner(message, kind, action) {
     banner.appendChild(closeButton);
     document.body.appendChild(banner);
 }
-// Describes a transcription problem, with a shortcut to the options page.
+/** Describes a transcription problem, with a shortcut to the options page. */
 function showCaptureError(message, errorKind) {
     showCaptureBanner(message, "error", {
         label: errorKind === "not_signed_in" ? "Sign in with Google" : "Open settings",
         onClick: openOptionsPage,
     });
 }
-// Information about capture that is not a problem to fix in the settings.
+/** Information about capture that is not a problem to fix in the settings. */
 function showCaptureNotice(message) {
     showCaptureBanner(message, "notice");
 }
-// Removes a notice that no longer applies; errors stay until dismissed.
+/** Removes a notice that no longer applies; errors stay until dismissed. */
 function dismissCaptureNotice() {
     const banner = document.getElementById("lecture-capture-error");
     if (banner?.dataset.kind === "notice") {
@@ -132,14 +136,14 @@ window.ContentUI = {
     dismissCaptureNotice,
     openOptionsPage,
 };
-// Pauses background capture when the restored page has no active playback.
+/** Pauses background capture when the restored page has no active playback. */
 function alignCaptureToPausedVideo() {
     chrome.runtime.sendMessage({ type: "STOP_RECORDING" }, () => {
         // Read lastError to suppress warnings for this best-effort request.
         void chrome.runtime.lastError;
     });
 }
-// Restores the extension UI and synchronizes capture after a page refresh.
+/** Restores the extension UI and synchronizes capture after a page refresh. */
 function restoreActiveState() {
     chrome.runtime.sendMessage({ type: "IS_TAB_ACTIVE" }, (response) => {
         if (chrome.runtime.lastError) {
@@ -160,7 +164,7 @@ function restoreActiveState() {
         }
     });
 }
-// Attaches listeners automatically without creating the extension controls.
+/** Attaches listeners automatically without creating the extension controls. */
 function detectVideo() {
     const video = findVideoElement();
     if (!video) {
@@ -173,7 +177,7 @@ function detectVideo() {
 detectVideo();
 // Restore the controls when the tab remains active after a refresh.
 restoreActiveState();
-// Watch dynamic pages for video elements added after the initial load.
+/** Watch dynamic pages for video elements added after the initial load. */
 const observer = new MutationObserver(() => {
     detectVideo();
 });

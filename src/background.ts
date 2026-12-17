@@ -10,19 +10,23 @@ import { CaptureErrorState } from "./background/captureErrorState.js";
 import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
 
-// Consent to sending lecture data through the extension's server. Written by
-// the options page (src/options/options.ts uses the same key).
+/**
+ * Consent to sending lecture data through the extension's server. Written by
+ * the options page (src/options/options.ts uses the same key).
+ */
 const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
 
-// Left over from versions that used the user's own OpenAI key.
+/** Left over from versions that used the user's own OpenAI key. */
 const OBSOLETE_STORAGE_KEYS = ["openaiApiKey", "privacyConsentAccepted"];
 
 const OFFSCREEN_DOCUMENT_URL = chrome.runtime.getURL("offscreen.html");
 
 const OPTIONS_PAGE_URL = chrome.runtime.getURL("dist/options/options.html");
 
-// Sign-in messages are accepted only from the extension's own options page,
-// never from content scripts (whose sender URL is the web page).
+/**
+ * Sign-in messages are accepted only from the extension's own options page,
+ * never from content scripts (whose sender URL is the web page).
+ */
 function isFromOptionsPage(sender: chrome.runtime.MessageSender): boolean {
   if (sender.id !== chrome.runtime.id || !sender.url) {
     return false;
@@ -33,28 +37,24 @@ function isFromOptionsPage(sender: chrome.runtime.MessageSender): boolean {
 }
 
 function isFromOffscreenDocument(sender: chrome.runtime.MessageSender): boolean {
-  return (
-    sender.id === chrome.runtime.id && sender.url === OFFSCREEN_DOCUMENT_URL
-  );
+  return sender.id === chrome.runtime.id && sender.url === OFFSCREEN_DOCUMENT_URL;
 }
 
-chrome.storage.local
-  .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
-  .catch((err) => {
-    console.error("Failed to restrict local storage access:", err);
-  });
+chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }).catch((err) => {
+  console.error("Failed to restrict local storage access:", err);
+});
 
 async function hasPrivacyConsent(): Promise<boolean> {
-  const result = await chrome.storage.local.get(
-    PRIVACY_CONSENT_STORAGE_KEY
-  );
+  const result = await chrome.storage.local.get(PRIVACY_CONSENT_STORAGE_KEY);
 
   return result[PRIVACY_CONSENT_STORAGE_KEY] === true;
 }
 
-// Restores the persisted lecture state. The service worker is often stopped
-// between audio chunks, so every handler waits for this before it reads or
-// changes the transcript; otherwise the chunk that woke the worker is lost.
+/**
+ * Restores the persisted lecture state. The service worker is often stopped
+ * between audio chunks, so every handler waits for this before it reads or
+ * changes the transcript; otherwise the chunk that woke the worker is lost.
+ */
 const stateReady: Promise<void> = TranscriptStore.loadTranscriptState()
   .then(() => RecordingController.restoreCaptureState())
   .catch((err) => {
@@ -74,17 +74,16 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
-// Shows a capture problem in the lecture tab, once per distinct kind until a
-// chunk succeeds or recording is started again.
+/**
+ * Shows a capture problem in the lecture tab, once per distinct kind until a
+ * chunk succeeds or recording is started again.
+ */
 async function showCaptureFailure(
-  failure: Pick<ServerFailure, "errorKind" | "resetsAt" | "quota">
+  failure: Pick<ServerFailure, "errorKind" | "resetsAt" | "quota">,
 ): Promise<void> {
   const activeTabId = TranscriptStore.getActiveTabId();
 
-  if (
-    activeTabId === null ||
-    (await CaptureErrorState.getShownError()) === failure.errorKind
-  ) {
+  if (activeTabId === null || (await CaptureErrorState.getShownError()) === failure.errorKind) {
     return;
   }
 
@@ -100,7 +99,7 @@ async function showCaptureFailure(
   }
 }
 
-// Ends capture, deletes the lecture data and removes the UI from the tab.
+/** Ends capture, deletes the lecture data and removes the UI from the tab. */
 async function stopCaptureInTab(tabId: number): Promise<void> {
   const stopResponse = await RecordingController.endRecording();
 
@@ -115,14 +114,16 @@ async function stopCaptureInTab(tabId: number): Promise<void> {
   } catch (error) {
     console.warn(
       "Recording stopped, but the content script could not be notified:",
-      error instanceof Error ? error.message : error
+      error instanceof Error ? error.message : error,
     );
   }
 }
 
-// After the account is deleted: stop any active capture (removing its UI) and
-// delete the stored transcript and chat, then let the offscreen document drop
-// the previous account's state.
+/**
+ * After the account is deleted: stop any active capture (removing its UI) and
+ * delete the stored transcript and chat, then let the offscreen document drop
+ * the previous account's state.
+ */
 async function endLectureAfterAccountDeletion(): Promise<void> {
   const capture = await CaptureStore.getCaptureState();
 
@@ -182,14 +183,10 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 
   // A first click arms capture before requesting the content-script UI.
-  const startResponse =
-    await RecordingController.beginRecordingForTab(tabId);
+  const startResponse = await RecordingController.beginRecordingForTab(tabId);
 
   if (!startResponse.ok) {
-    console.error(
-      "Error arming tab capture from action click:",
-      startResponse.error
-    );
+    console.error("Error arming tab capture from action click:", startResponse.error);
     return;
   }
 
@@ -201,24 +198,16 @@ chrome.action.onClicked.addListener(async (tab) => {
     });
 
     const noVideo =
-      armResponse &&
-      armResponse.ok === false &&
-      armResponse.error === "No video on page";
+      armResponse && armResponse.ok === false && armResponse.error === "No video on page";
 
     if (noVideo) {
       // Avoid retaining offscreen resources without a video.
       await RecordingController.endRecording();
     }
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Could not notify the content script";
+    const message = error instanceof Error ? error.message : "Could not notify the content script";
 
-    console.warn(
-      "Tab capture was armed, but the content script could not be notified:",
-      message
-    );
+    console.warn("Tab capture was armed, but the content script could not be notified:", message);
 
     // Prevent an armed capture session from remaining unusable in the background.
     await RecordingController.endRecording();
@@ -239,7 +228,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     if (!stopResponse.ok) {
       console.warn(
         "Capture cleanup after closing the active tab reported an error:",
-        stopResponse.error
+        stopResponse.error,
       );
     }
 
@@ -254,9 +243,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
  * Returns the active transcript for the requesting tab, or null when the tab
  * does not own the current session.
  */
-async function getTranscriptForTab(
-  requesterTabId: number | undefined
-): Promise<string | null> {
+async function getTranscriptForTab(requesterTabId: number | undefined): Promise<string | null> {
   const activeTabId = TranscriptStore.getActiveTabId();
 
   if (requesterTabId === undefined || requesterTabId !== activeTabId) {
@@ -277,21 +264,22 @@ const LECTURE_CHANGED_RESPONSE: AiFeatureResponse = {
   error: "The lecture changed while this was being prepared. Please try again.",
 };
 
-// Runs a request that covers the lecture up to now: transcribes the audio
-// still buffered, then calls `run` with the tab's transcript (null when the
-// tab owns no session). The result is dropped if the lecture changed in the
-// meantime, so an answer about one lecture never reaches another.
+/**
+ * Runs a request that covers the lecture up to now: transcribes the audio
+ * still buffered, then calls `run` with the tab's transcript (null when the
+ * tab owns no session). The result is dropped if the lecture changed in the
+ * meantime, so an answer about one lecture never reaches another.
+ */
 async function runWithLatestTranscript<T extends AiFeatureResponse>(
   tabId: number | undefined,
-  run: (transcript: string | null) => Promise<T>
+  run: (transcript: string | null) => Promise<T>,
 ): Promise<T | AiFeatureResponse> {
   if (!(await ServerAuth.getSession())) {
     return { ok: false, errorKind: "not_signed_in", error: SIGN_IN_MESSAGE };
   }
 
   return await runLongTask(async () => {
-    const ownsSession =
-      tabId !== undefined && tabId === TranscriptStore.getActiveTabId();
+    const ownsSession = tabId !== undefined && tabId === TranscriptStore.getActiveTabId();
     const lectureSessionId = TranscriptStore.getCurrentSessionId();
 
     if (ownsSession) {
@@ -304,10 +292,7 @@ async function runWithLatestTranscript<T extends AiFeatureResponse>(
 
     const response = await run(await getTranscriptForTab(tabId));
 
-    if (
-      ownsSession &&
-      TranscriptStore.getCurrentSessionId() !== lectureSessionId
-    ) {
+    if (ownsSession && TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
       return LECTURE_CHANGED_RESPONSE;
     }
 
@@ -330,8 +315,8 @@ chrome.runtime.onMessage.addListener(
         | QuizQuestionResponse
         | InternalCaptureResponse
         | SessionTokenResponse
-        | AuthResponse
-    ) => void
+        | AuthResponse,
+    ) => void,
   ) => {
     if (msg.target === "offscreen") {
       return;
@@ -348,8 +333,7 @@ chrome.runtime.onMessage.addListener(
           return { ok: true, active: false };
         }
 
-        const active =
-          await RecordingController.isActiveRecordingTab(tabId);
+        const active = await RecordingController.isActiveRecordingTab(tabId);
 
         return { ok: true, active };
       }
@@ -373,10 +357,7 @@ chrome.runtime.onMessage.addListener(
 
       // The server rejected the offscreen document's token (HTTP 401).
       if (msg && msg.type === "SESSION_REJECTED") {
-        if (
-          isFromOffscreenDocument(sender) &&
-          typeof msg.tokenFingerprint === "string"
-        ) {
+        if (isFromOffscreenDocument(sender) && typeof msg.tokenFingerprint === "string") {
           await ServerAuth.clearSessionIfFingerprint(msg.tokenFingerprint);
         }
 
@@ -416,9 +397,7 @@ chrome.runtime.onMessage.addListener(
         }
 
         const response =
-          msg.type === "AUTH_SIGN_IN"
-            ? await ServerAuth.signIn()
-            : await ServerAuth.signOut();
+          msg.type === "AUTH_SIGN_IN" ? await ServerAuth.signIn() : await ServerAuth.signOut();
 
         if (response.ok) {
           await CaptureErrorState.clearShownError();
@@ -457,19 +436,14 @@ chrome.runtime.onMessage.addListener(
 
         await CaptureErrorState.clearShownError();
 
-        return await RecordingController.resumeRecordingForTab(
-          tabId,
-          lectureContext,
-          {
-            confirmNewSession: msg.confirmNewSession === true,
-            resumeOnly: msg.resumeOnly === true,
-            videoStartedAt:
-              typeof msg.videoStartedAt === "number" &&
-              Number.isFinite(msg.videoStartedAt)
-                ? msg.videoStartedAt
-                : Date.now(),
-          }
-        );
+        return await RecordingController.resumeRecordingForTab(tabId, lectureContext, {
+          confirmNewSession: msg.confirmNewSession === true,
+          resumeOnly: msg.resumeOnly === true,
+          videoStartedAt:
+            typeof msg.videoStartedAt === "number" && Number.isFinite(msg.videoStartedAt)
+              ? msg.videoStartedAt
+              : Date.now(),
+        });
       }
 
       if (msg && msg.type === "STOP_RECORDING") {
@@ -485,10 +459,7 @@ chrome.runtime.onMessage.addListener(
         }
 
         await CaptureErrorState.clearShownError();
-        await TranscriptStore.appendTranscript(
-          msg.text ?? "",
-          msg.lectureSessionId
-        );
+        await TranscriptStore.appendTranscript(msg.text ?? "", msg.lectureSessionId);
 
         return { ok: true };
       }
@@ -527,9 +498,7 @@ chrome.runtime.onMessage.addListener(
 
         return await runWithLatestTranscript(sender.tab?.id, (transcript) => {
           if (transcript === null) {
-            console.warn(
-              "ASK_LECTURE was sent without an active transcript session for this tab."
-            );
+            console.warn("ASK_LECTURE was sent without an active transcript session for this tab.");
           }
 
           return AskLectureClient.askLecture(question, transcript ?? "");
@@ -544,10 +513,7 @@ chrome.runtime.onMessage.addListener(
         const question = msg.question?.trim();
         const answer = msg.answer?.trim();
 
-        if (
-          requesterTabId === undefined ||
-          requesterTabId !== activeTabId
-        ) {
+        if (requesterTabId === undefined || requesterTabId !== activeTabId) {
           return {
             ok: false,
             error: "No active session for this tab",
@@ -571,10 +537,7 @@ chrome.runtime.onMessage.addListener(
         const requesterTabId = sender.tab?.id;
         const activeTabId = TranscriptStore.getActiveTabId();
 
-        if (
-          requesterTabId === undefined ||
-          requesterTabId !== activeTabId
-        ) {
+        if (requesterTabId === undefined || requesterTabId !== activeTabId) {
           return { ok: true, history: [] };
         }
 
@@ -591,15 +554,13 @@ chrome.runtime.onMessage.addListener(
           async (transcript): Promise<QuizTopicsResponse> =>
             transcript === null
               ? { ok: false, error: "No active session for this tab" }
-              : await QuizClient.fetchTopics(transcript)
+              : await QuizClient.fetchTopics(transcript),
         );
       }
 
       // Generate a single question for the selected topic.
       if (msg && msg.type === "QUIZ_QUESTION") {
-        const transcript = await getTranscriptForTab(
-          sender.tab?.id
-        );
+        const transcript = await getTranscriptForTab(sender.tab?.id);
 
         if (transcript === null) {
           return {
@@ -636,12 +597,7 @@ chrome.runtime.onMessage.addListener(
           : [];
 
         return await runLongTask(() =>
-          QuizClient.fetchQuestion(
-            quizSetId.trim(),
-            transcript,
-            topic,
-            previousQuestions
-          )
+          QuizClient.fetchQuestion(quizSetId.trim(), transcript, topic, previousQuestions),
         );
       }
 
@@ -665,7 +621,7 @@ chrome.runtime.onMessage.addListener(
             }
 
             return await SummaryClient.generateSummaryHtml(transcript);
-          }
+          },
         );
       }
 
@@ -676,10 +632,7 @@ chrome.runtime.onMessage.addListener(
     })()
       .then(sendResponse)
       .catch((err: unknown) => {
-        const errorMessage =
-          err instanceof Error
-            ? err.message
-            : "Unexpected background error";
+        const errorMessage = err instanceof Error ? err.message : "Unexpected background error";
 
         sendResponse({
           ok: false,
@@ -688,5 +641,5 @@ chrome.runtime.onMessage.addListener(
       });
 
     return true;
-  }
+  },
 );

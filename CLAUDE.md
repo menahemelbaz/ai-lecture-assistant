@@ -123,6 +123,18 @@ the user's own key. The server-based version (2.0.0) is released in step 5 of
 - When changing communication between the extension contexts (content,
   background, offscreen), inspect every side of the flow.
 
+## Code style
+
+- Prettier (root `.prettierrc.json`, `.prettierignore`) is the source of truth
+  for formatting, in both the extension and the server. Run `npm run format`
+  in the repository root before finishing a change; `npm run format:check`
+  must pass.
+- Comments on declarations (functions, classes, interfaces, types, module-level
+  constants and variables, interface/class/type members) are JSDoc `/** */`.
+  Comments inside function bodies, end-of-line comments, file headers and
+  section separators use `//`.
+- Code and comments are in English.
+
 ## Before making changes
 
 1. Read `manifest.json`.

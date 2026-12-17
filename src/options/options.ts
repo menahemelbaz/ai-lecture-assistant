@@ -1,7 +1,9 @@
 import { formatResetTime } from "../background/errorMessages.js";
 
-// Consent to sending lecture data through the extension's server. The
-// background reads the same key and stops capture when it is removed.
+/**
+ * Consent to sending lecture data through the extension's server. The
+ * background reads the same key and stops capture when it is removed.
+ */
 const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
 
 // ---- Page state (null: not known yet) ----
@@ -10,7 +12,7 @@ let isSignedIn: boolean | null = null;
 let hasConsent: boolean | null = null;
 let signingIn = false;
 let signingOut = false;
-// Account deletion: the in-card confirmation is open / the request is running.
+/** Account deletion: the in-card confirmation is open / the request is running. */
 let confirmingDelete = false;
 let deletingAccount = false;
 
@@ -18,275 +20,277 @@ let accountEmail = "";
 let accountUsage: ServerUsage | null = null;
 let accountUsageError: string | null = null;
 
-// Result of the last sign-in attempt (or status load), shown in the signed-out view.
+/** Result of the last sign-in attempt (or status load), shown in the signed-out view. */
 let signInMessage: { text: string; isError: boolean } | null = null;
-// Result of the last failed sign-out, shown in the signed-in notice box.
+/** Result of the last failed sign-out, shown in the signed-in notice box. */
 let signOutError: string | null = null;
-// Result of the last failed account deletion, shown under the confirmation.
+/** Result of the last failed account deletion, shown under the confirmation. */
 let deleteError: string | null = null;
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T | null {
-    return document.getElementById(id) as T | null;
+  return document.getElementById(id) as T | null;
 }
 
 function setText(id: string, text: string): void {
-    const element = byId(id);
+  const element = byId(id);
 
-    if (element) {
-        element.textContent = text;
-    }
+  if (element) {
+    element.textContent = text;
+  }
 }
 
 // ---- Rendering ----
 
 function formatMinutes(seconds: number): string {
-    const minutes = seconds / 60;
-    return minutes < 10 ? minutes.toFixed(1).replace(/\.0$/, "") : String(Math.round(minutes));
+  const minutes = seconds / 60;
+  return minutes < 10 ? minutes.toFixed(1).replace(/\.0$/, "") : String(Math.round(minutes));
 }
 
 function isAtLimit(used: number, limit: number): boolean {
-    return used >= limit;
+  return used >= limit;
 }
 
 function setMeter(barId: string, used: number, limit: number): void {
-    const bar = byId(barId);
+  const bar = byId(barId);
 
-    if (!bar) {
-        return;
-    }
+  if (!bar) {
+    return;
+  }
 
-    const ratio = limit > 0 ? Math.min(1, used / limit) : 1;
-    bar.style.width = `${Math.round(ratio * 100)}%`;
-    bar.closest(".meter")?.classList.toggle("is-full", isAtLimit(used, limit));
+  const ratio = limit > 0 ? Math.min(1, used / limit) : 1;
+  bar.style.width = `${Math.round(ratio * 100)}%`;
+  bar.closest(".meter")?.classList.toggle("is-full", isAtLimit(used, limit));
 }
 
 function renderUsage(): void {
-    const container = byId("account-usage");
+  const container = byId("account-usage");
 
-    if (!container) {
-        return;
-    }
+  if (!container) {
+    return;
+  }
 
-    const usage = accountUsage;
-    container.hidden = !usage;
+  const usage = accountUsage;
+  container.hidden = !usage;
 
-    if (!usage) {
-        return;
-    }
+  if (!usage) {
+    return;
+  }
 
-    setText(
-        "usage-audio",
-        `${formatMinutes(usage.audio.usedSeconds)} / ${formatMinutes(usage.audio.limitSeconds)} min`
-    );
-    setMeter("usage-audio-bar", usage.audio.usedSeconds, usage.audio.limitSeconds);
+  setText(
+    "usage-audio",
+    `${formatMinutes(usage.audio.usedSeconds)} / ${formatMinutes(usage.audio.limitSeconds)} min`,
+  );
+  setMeter("usage-audio-bar", usage.audio.usedSeconds, usage.audio.limitSeconds);
 
-    setText("usage-actions", `${usage.aiActions.used} / ${usage.aiActions.limit}`);
-    setMeter("usage-actions-bar", usage.aiActions.used, usage.aiActions.limit);
+  setText("usage-actions", `${usage.aiActions.used} / ${usage.aiActions.limit}`);
+  setMeter("usage-actions-bar", usage.aiActions.used, usage.aiActions.limit);
 
-    const resetAt = formatResetTime(usage.resetsAt);
-    setText("usage-reset", resetAt ? `Resets ${resetAt} (midnight Israel time).` : "");
+  const resetAt = formatResetTime(usage.resetsAt);
+  setText("usage-reset", resetAt ? `Resets ${resetAt} (midnight Israel time).` : "");
 }
 
-// The most important notice for a signed-in user, or null when all is well.
+/** The most important notice for a signed-in user, or null when all is well. */
 function accountNotice(): { text: string; isWarning: boolean } | null {
-    if (accountUsageError) {
-        return { text: accountUsageError, isWarning: false };
+  if (accountUsageError) {
+    return { text: accountUsageError, isWarning: false };
+  }
+
+  const usage = accountUsage;
+
+  if (usage?.freeTierPaused) {
+    return {
+      text: `The free service has reached its limit for this month. It will be available again ${
+        formatResetTime(usage.freeTierResetsAt) ?? "next month"
+      }.`,
+      isWarning: false,
+    };
+  }
+
+  if (usage) {
+    const audioFull = isAtLimit(usage.audio.usedSeconds, usage.audio.limitSeconds);
+    const actionsFull = isAtLimit(usage.aiActions.used, usage.aiActions.limit);
+
+    if (audioFull && actionsFull) {
+      return {
+        text: "Today's transcription and AI action limits are reached.",
+        isWarning: true,
+      };
     }
 
-    const usage = accountUsage;
-
-    if (usage?.freeTierPaused) {
-        return {
-            text: `The free service has reached its limit for this month. It will be available again ${
-                formatResetTime(usage.freeTierResetsAt) ?? "next month"
-            }.`,
-            isWarning: false,
-        };
+    if (audioFull) {
+      return { text: "Daily transcription limit reached.", isWarning: true };
     }
 
-    if (usage) {
-        const audioFull = isAtLimit(usage.audio.usedSeconds, usage.audio.limitSeconds);
-        const actionsFull = isAtLimit(usage.aiActions.used, usage.aiActions.limit);
-
-        if (audioFull && actionsFull) {
-            return {
-                text: "Today's transcription and AI action limits are reached.",
-                isWarning: true,
-            };
-        }
-
-        if (audioFull) {
-            return { text: "Daily transcription limit reached.", isWarning: true };
-        }
-
-        if (actionsFull) {
-            return { text: "Daily AI action limit reached.", isWarning: true };
-        }
+    if (actionsFull) {
+      return { text: "Daily AI action limit reached.", isWarning: true };
     }
+  }
 
-    if (hasConsent === false) {
-        return {
-            text: "Lecture capture is off until you accept the privacy terms below.",
-            isWarning: true,
-        };
-    }
+  if (hasConsent === false) {
+    return {
+      text: "Lecture capture is off until you accept the privacy terms below.",
+      isWarning: true,
+    };
+  }
 
-    if (signOutError) {
-        return { text: signOutError, isWarning: false };
-    }
+  if (signOutError) {
+    return { text: signOutError, isWarning: false };
+  }
 
-    return null;
+  return null;
 }
 
 function renderNotice(): void {
-    const notice = byId("account-notice");
+  const notice = byId("account-notice");
 
-    if (!notice) {
-        return;
-    }
+  if (!notice) {
+    return;
+  }
 
-    const current = accountNotice();
-    notice.textContent = current?.text ?? "";
-    notice.classList.toggle("is-warning", current?.isWarning === true);
+  const current = accountNotice();
+  notice.textContent = current?.text ?? "";
+  notice.classList.toggle("is-warning", current?.isWarning === true);
 }
 
-// The single consent block sits first in the signed-out view and, in the
-// signed-in view, just above account deletion.
+/**
+ * The single consent block sits first in the signed-out view and, in the
+ * signed-in view, just above account deletion.
+ */
 function placeConsentBlock(signedIn: boolean): void {
-    const block = byId("consent-block");
-    const signedOutView = byId("account-signed-out");
-    const signedInView = byId("account-signed-in");
-    const deleteSection = byId("delete-account");
+  const block = byId("consent-block");
+  const signedOutView = byId("account-signed-out");
+  const signedInView = byId("account-signed-in");
+  const deleteSection = byId("delete-account");
 
-    if (!block || !signedOutView || !signedInView || !deleteSection) {
-        return;
-    }
+  if (!block || !signedOutView || !signedInView || !deleteSection) {
+    return;
+  }
 
-    if (signedIn && block.parentElement !== signedInView) {
-        signedInView.insertBefore(block, deleteSection);
-    } else if (!signedIn && block.parentElement !== signedOutView) {
-        signedOutView.prepend(block);
-    }
+  if (signedIn && block.parentElement !== signedInView) {
+    signedInView.insertBefore(block, deleteSection);
+  } else if (!signedIn && block.parentElement !== signedOutView) {
+    signedOutView.prepend(block);
+  }
 }
 
 function render(): void {
-    // Until the first AUTH_STATUS reply only the logo is shown.
-    if (isSignedIn === null) {
-        return;
+  // Until the first AUTH_STATUS reply only the logo is shown.
+  if (isSignedIn === null) {
+    return;
+  }
+
+  const title = byId("account-title");
+  if (title) {
+    title.textContent = isSignedIn ? "Your account" : "Sign in to AI Lecture Assistant";
+    title.hidden = false;
+  }
+
+  const signedOutView = byId("account-signed-out");
+  const signedInView = byId("account-signed-in");
+
+  if (signedOutView) {
+    signedOutView.hidden = isSignedIn;
+  }
+
+  if (signedInView) {
+    signedInView.hidden = !isSignedIn;
+  }
+
+  placeConsentBlock(isSignedIn);
+
+  // Signed-out view.
+  const signInButton = byId<HTMLButtonElement>("sign-in-button");
+  if (signInButton) {
+    // Sign-in is only possible after consent.
+    signInButton.disabled = signingIn || hasConsent !== true;
+    const label = signInButton.querySelector("span");
+    if (label) {
+      label.textContent = signingIn ? "Signing in…" : "Sign in with Google";
     }
+  }
 
-    const title = byId("account-title");
-    if (title) {
-        title.textContent = isSignedIn ? "Your account" : "Sign in to AI Lecture Assistant";
-        title.hidden = false;
-    }
+  const message = byId("sign-in-message");
+  if (message) {
+    message.textContent = signInMessage?.text ?? "";
+    message.classList.toggle("is-error", signInMessage?.isError === true);
+  }
 
-    const signedOutView = byId("account-signed-out");
-    const signedInView = byId("account-signed-in");
+  // Signed-in view.
+  setText("account-email", accountEmail);
+  setText("account-avatar", accountEmail.charAt(0).toUpperCase());
 
-    if (signedOutView) {
-        signedOutView.hidden = isSignedIn;
-    }
+  const signOutButton = byId<HTMLButtonElement>("sign-out-button");
+  if (signOutButton) {
+    signOutButton.disabled = signingOut || deletingAccount;
+    signOutButton.textContent = signingOut ? "Signing out…" : "Sign out";
+  }
 
-    if (signedInView) {
-        signedInView.hidden = !isSignedIn;
-    }
-
-    placeConsentBlock(isSignedIn);
-
-    // Signed-out view.
-    const signInButton = byId<HTMLButtonElement>("sign-in-button");
-    if (signInButton) {
-        // Sign-in is only possible after consent.
-        signInButton.disabled = signingIn || hasConsent !== true;
-        const label = signInButton.querySelector("span");
-        if (label) {
-            label.textContent = signingIn ? "Signing in…" : "Sign in with Google";
-        }
-    }
-
-    const message = byId("sign-in-message");
-    if (message) {
-        message.textContent = signInMessage?.text ?? "";
-        message.classList.toggle("is-error", signInMessage?.isError === true);
-    }
-
-    // Signed-in view.
-    setText("account-email", accountEmail);
-    setText("account-avatar", accountEmail.charAt(0).toUpperCase());
-
-    const signOutButton = byId<HTMLButtonElement>("sign-out-button");
-    if (signOutButton) {
-        signOutButton.disabled = signingOut || deletingAccount;
-        signOutButton.textContent = signingOut ? "Signing out…" : "Sign out";
-    }
-
-    renderUsage();
-    renderNotice();
-    renderDeleteAccount();
+  renderUsage();
+  renderNotice();
+  renderDeleteAccount();
 }
 
 function renderDeleteAccount(): void {
-    const deleteButton = byId<HTMLButtonElement>("delete-account-button");
-    if (deleteButton) {
-        deleteButton.hidden = confirmingDelete;
-        deleteButton.disabled = signingOut;
-    }
+  const deleteButton = byId<HTMLButtonElement>("delete-account-button");
+  if (deleteButton) {
+    deleteButton.hidden = confirmingDelete;
+    deleteButton.disabled = signingOut;
+  }
 
-    const confirm = byId("delete-confirm");
-    if (confirm) {
-        confirm.hidden = !confirmingDelete;
-    }
+  const confirm = byId("delete-confirm");
+  if (confirm) {
+    confirm.hidden = !confirmingDelete;
+  }
 
-    const confirmButton = byId<HTMLButtonElement>("delete-confirm-button");
-    if (confirmButton) {
-        confirmButton.disabled = deletingAccount;
-        confirmButton.textContent = deletingAccount ? "Deleting…" : "Delete";
-    }
+  const confirmButton = byId<HTMLButtonElement>("delete-confirm-button");
+  if (confirmButton) {
+    confirmButton.disabled = deletingAccount;
+    confirmButton.textContent = deletingAccount ? "Deleting…" : "Delete";
+  }
 
-    const cancelButton = byId<HTMLButtonElement>("delete-cancel-button");
-    if (cancelButton) {
-        cancelButton.disabled = deletingAccount;
-    }
+  const cancelButton = byId<HTMLButtonElement>("delete-cancel-button");
+  if (cancelButton) {
+    cancelButton.disabled = deletingAccount;
+  }
 
-    setText("delete-message", deleteError ?? "");
+  setText("delete-message", deleteError ?? "");
 }
 
 // ---- Privacy consent ----
 
 async function loadConsent(checkbox: HTMLInputElement): Promise<void> {
-    try {
-        const result = await chrome.storage.local.get(PRIVACY_CONSENT_STORAGE_KEY);
-        hasConsent = result[PRIVACY_CONSENT_STORAGE_KEY] === true;
-        checkbox.checked = hasConsent;
-        setText("privacy-status", "");
-    } catch (err) {
-        console.error("Error loading privacy consent:", err);
-        setText("privacy-status", "Error loading the privacy setting.");
-    }
+  try {
+    const result = await chrome.storage.local.get(PRIVACY_CONSENT_STORAGE_KEY);
+    hasConsent = result[PRIVACY_CONSENT_STORAGE_KEY] === true;
+    checkbox.checked = hasConsent;
+    setText("privacy-status", "");
+  } catch (err) {
+    console.error("Error loading privacy consent:", err);
+    setText("privacy-status", "Error loading the privacy setting.");
+  }
 
-    render();
+  render();
 }
 
 async function saveConsent(checkbox: HTMLInputElement): Promise<void> {
-    const accepted = checkbox.checked;
+  const accepted = checkbox.checked;
 
-    try {
-        if (accepted) {
-            await chrome.storage.local.set({ [PRIVACY_CONSENT_STORAGE_KEY]: true });
-        } else {
-            await chrome.storage.local.remove(PRIVACY_CONSENT_STORAGE_KEY);
-        }
-
-        hasConsent = accepted;
-        setText("privacy-status", "");
-    } catch (err) {
-        console.error("Error updating privacy consent:", err);
-        checkbox.checked = !accepted;
-        setText("privacy-status", "Error updating privacy consent.");
+  try {
+    if (accepted) {
+      await chrome.storage.local.set({ [PRIVACY_CONSENT_STORAGE_KEY]: true });
+    } else {
+      await chrome.storage.local.remove(PRIVACY_CONSENT_STORAGE_KEY);
     }
 
-    render();
+    hasConsent = accepted;
+    setText("privacy-status", "");
+  } catch (err) {
+    console.error("Error updating privacy consent:", err);
+    checkbox.checked = !accepted;
+    setText("privacy-status", "Error updating privacy consent.");
+  }
+
+  render();
 }
 
 // ---- Account (Google sign-in for the server) ----
@@ -294,104 +298,102 @@ async function saveConsent(checkbox: HTMLInputElement): Promise<void> {
 // sends AUTH_* messages and shows the email and today's usage.
 
 function sendAuthMessage(
-    type: "AUTH_SIGN_IN" | "AUTH_SIGN_OUT" | "AUTH_STATUS" | "AUTH_DELETE_ACCOUNT"
+  type: "AUTH_SIGN_IN" | "AUTH_SIGN_OUT" | "AUTH_STATUS" | "AUTH_DELETE_ACCOUNT",
 ): Promise<AuthResponse> {
-    return new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type }, (response: AuthResponse | undefined) => {
-            if (chrome.runtime.lastError || !response) {
-                resolve({
-                    ok: false,
-                    error:
-                        chrome.runtime.lastError?.message ??
-                        "No response from the extension.",
-                });
-                return;
-            }
-
-            resolve(response);
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type }, (response: AuthResponse | undefined) => {
+      if (chrome.runtime.lastError || !response) {
+        resolve({
+          ok: false,
+          error: chrome.runtime.lastError?.message ?? "No response from the extension.",
         });
+        return;
+      }
+
+      resolve(response);
     });
+  });
 }
 
 function applyAccount(response: AuthResponse): void {
-    isSignedIn = response.ok && response.signedIn === true;
-    accountEmail = isSignedIn ? response.email ?? "" : "";
-    accountUsage = isSignedIn ? response.usage ?? null : null;
-    accountUsageError = isSignedIn && !response.usage ? response.usageError ?? null : null;
+  isSignedIn = response.ok && response.signedIn === true;
+  accountEmail = isSignedIn ? (response.email ?? "") : "";
+  accountUsage = isSignedIn ? (response.usage ?? null) : null;
+  accountUsageError = isSignedIn && !response.usage ? (response.usageError ?? null) : null;
 
-    if (!isSignedIn) {
-        confirmingDelete = false;
-        deleteError = null;
-    }
+  if (!isSignedIn) {
+    confirmingDelete = false;
+    deleteError = null;
+  }
 }
 
 async function refreshAccount(): Promise<void> {
-    const response = await sendAuthMessage("AUTH_STATUS");
+  const response = await sendAuthMessage("AUTH_STATUS");
 
-    if (!response.ok) {
-        signInMessage = {
-            text: response.error ?? "Could not load the account status.",
-            isError: true,
-        };
-    }
+  if (!response.ok) {
+    signInMessage = {
+      text: response.error ?? "Could not load the account status.",
+      isError: true,
+    };
+  }
 
-    applyAccount(response);
-    render();
+  applyAccount(response);
+  render();
 }
 
 async function signIn(): Promise<void> {
-    if (hasConsent !== true || signingIn) {
-        return;
-    }
+  if (hasConsent !== true || signingIn) {
+    return;
+  }
 
-    signInMessage = null;
-    signingIn = true;
-    render();
+  signInMessage = null;
+  signingIn = true;
+  render();
 
-    try {
-        const response = await sendAuthMessage("AUTH_SIGN_IN");
+  try {
+    const response = await sendAuthMessage("AUTH_SIGN_IN");
 
-        if (!response.ok) {
-            // A closed Google window is not an error worth a red message.
-            const cancelled = response.errorKind === "cancelled";
-            signInMessage = {
-                text: cancelled ? "Sign-in was cancelled." : response.error ?? "Sign-in failed.",
-                isError: !cancelled,
-            };
-            return;
-        }
-
-        signOutError = null;
-        await refreshAccount();
-    } finally {
-        signingIn = false;
-        render();
-    }
-}
-
-async function signOut(): Promise<void> {
-    if (signingOut) {
-        return;
+    if (!response.ok) {
+      // A closed Google window is not an error worth a red message.
+      const cancelled = response.errorKind === "cancelled";
+      signInMessage = {
+        text: cancelled ? "Sign-in was cancelled." : (response.error ?? "Sign-in failed."),
+        isError: !cancelled,
+      };
+      return;
     }
 
     signOutError = null;
-    signingOut = true;
+    await refreshAccount();
+  } finally {
+    signingIn = false;
     render();
+  }
+}
 
-    try {
-        const response = await sendAuthMessage("AUTH_SIGN_OUT");
+async function signOut(): Promise<void> {
+  if (signingOut) {
+    return;
+  }
 
-        if (!response.ok) {
-            signOutError = response.error ?? "Sign-out failed.";
-            return;
-        }
+  signOutError = null;
+  signingOut = true;
+  render();
 
-        signInMessage = null;
-        applyAccount({ ok: true, signedIn: false });
-    } finally {
-        signingOut = false;
-        render();
+  try {
+    const response = await sendAuthMessage("AUTH_SIGN_OUT");
+
+    if (!response.ok) {
+      signOutError = response.error ?? "Sign-out failed.";
+      return;
     }
+
+    signInMessage = null;
+    applyAccount({ ok: true, signedIn: false });
+  } finally {
+    signingOut = false;
+    render();
+  }
 }
 
 // ---- Account deletion ----
@@ -399,52 +401,52 @@ async function signOut(): Promise<void> {
 // "Delete" sends AUTH_DELETE_ACCOUNT. The privacy consent is left as it is.
 
 function openDeleteConfirmation(): void {
-    deleteError = null;
-    confirmingDelete = true;
-    render();
-    // Cancel is the safe default for keyboard users.
-    byId("delete-cancel-button")?.focus();
+  deleteError = null;
+  confirmingDelete = true;
+  render();
+  // Cancel is the safe default for keyboard users.
+  byId("delete-cancel-button")?.focus();
 }
 
 function closeDeleteConfirmation(): void {
-    if (deletingAccount) {
-        return;
-    }
+  if (deletingAccount) {
+    return;
+  }
 
-    deleteError = null;
-    confirmingDelete = false;
-    render();
-    byId("delete-account-button")?.focus();
+  deleteError = null;
+  confirmingDelete = false;
+  render();
+  byId("delete-account-button")?.focus();
 }
 
 async function deleteAccount(): Promise<void> {
-    if (deletingAccount) {
-        return;
+  if (deletingAccount) {
+    return;
+  }
+
+  deleteError = null;
+  deletingAccount = true;
+  render();
+
+  try {
+    const response = await sendAuthMessage("AUTH_DELETE_ACCOUNT");
+
+    if (!response.ok) {
+      deleteError = response.error ?? "Your account was not deleted. Please try again.";
+      return;
     }
 
-    deleteError = null;
-    deletingAccount = true;
+    confirmingDelete = false;
+    signOutError = null;
+    signInMessage = {
+      text: "Your account was deleted.",
+      isError: false,
+    };
+    applyAccount({ ok: true, signedIn: false });
+  } finally {
+    deletingAccount = false;
     render();
-
-    try {
-        const response = await sendAuthMessage("AUTH_DELETE_ACCOUNT");
-
-        if (!response.ok) {
-            deleteError = response.error ?? "Your account was not deleted. Please try again.";
-            return;
-        }
-
-        confirmingDelete = false;
-        signOutError = null;
-        signInMessage = {
-            text: "Your account was deleted.",
-            isError: false,
-        };
-        applyAccount({ ok: true, signedIn: false });
-    } finally {
-        deletingAccount = false;
-        render();
-    }
+  }
 }
 
 // Wire up the page (module scripts run after the document is parsed).
@@ -459,6 +461,6 @@ byId("delete-confirm-button")?.addEventListener("click", () => void deleteAccoun
 const consentCheckbox = byId("privacy-consent");
 
 if (consentCheckbox instanceof HTMLInputElement) {
-    void loadConsent(consentCheckbox);
-    consentCheckbox.addEventListener("change", () => void saveConsent(consentCheckbox));
+  void loadConsent(consentCheckbox);
+  consentCheckbox.addEventListener("change", () => void saveConsent(consentCheckbox));
 }

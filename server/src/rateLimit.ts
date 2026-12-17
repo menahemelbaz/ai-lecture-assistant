@@ -12,71 +12,73 @@ import { sendError } from "./errors.js";
 export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 interface Window {
-    startMs: number;
-    count: number;
+  startMs: number;
+  count: number;
 }
 
 export class FixedWindowLimiter {
-    private readonly windows = new Map<string, Window>();
-    private lastSweepMs = 0;
+  private readonly windows = new Map<string, Window>();
+  private lastSweepMs = 0;
 
-    constructor(
-        private readonly limit: number,
-        private readonly windowMs: number
-    ) {}
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+  ) {}
 
-    // Counts one request for `key`. A key's window starts at its first request.
-    hit(key: string, nowMs: number): RateLimitResult {
-        this.sweep(nowMs);
+  /** Counts one request for `key`. A key's window starts at its first request. */
+  hit(key: string, nowMs: number): RateLimitResult {
+    this.sweep(nowMs);
 
-        let window = this.windows.get(key);
+    let window = this.windows.get(key);
 
-        if (!window || nowMs - window.startMs >= this.windowMs) {
-            window = { startMs: nowMs, count: 0 };
-            this.windows.set(key, window);
-        }
-
-        window.count += 1;
-
-        if (window.count <= this.limit) {
-            return { allowed: true };
-        }
-
-        return {
-            allowed: false,
-            retryAfterSeconds: Math.max(1, Math.ceil((window.startMs + this.windowMs - nowMs) / 1000)),
-        };
+    if (!window || nowMs - window.startMs >= this.windowMs) {
+      window = { startMs: nowMs, count: 0 };
+      this.windows.set(key, window);
     }
 
-    // Number of keys held (tests).
-    get size(): number {
-        return this.windows.size;
+    window.count += 1;
+
+    if (window.count <= this.limit) {
+      return { allowed: true };
     }
 
-    // Once per window, drops the keys whose window has ended, so memory stays
-    // proportional to the keys seen in the last window.
-    private sweep(nowMs: number): void {
-        if (nowMs - this.lastSweepMs < this.windowMs) {
-            return;
-        }
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((window.startMs + this.windowMs - nowMs) / 1000)),
+    };
+  }
 
-        this.lastSweepMs = nowMs;
+  /** Number of keys held (tests). */
+  get size(): number {
+    return this.windows.size;
+  }
 
-        for (const [key, window] of this.windows) {
-            if (nowMs - window.startMs >= this.windowMs) {
-                this.windows.delete(key);
-            }
-        }
+  /**
+   * Once per window, drops the keys whose window has ended, so memory stays
+   * proportional to the keys seen in the last window.
+   */
+  private sweep(nowMs: number): void {
+    if (nowMs - this.lastSweepMs < this.windowMs) {
+      return;
     }
+
+    this.lastSweepMs = nowMs;
+
+    for (const [key, window] of this.windows) {
+      if (nowMs - window.startMs >= this.windowMs) {
+        this.windows.delete(key);
+      }
+    }
+  }
 }
 
 export function sendRateLimited(reply: FastifyReply, retryAfterSeconds: number): FastifyReply {
-    reply.header("retry-after", String(retryAfterSeconds));
-    return sendError(
-        reply,
-        429,
-        "rate_limited",
-        "Too many requests. Please wait a moment and try again.",
-        { retryAfterSeconds }
-    );
+  reply.header("retry-after", String(retryAfterSeconds));
+  return sendError(
+    reply,
+    429,
+    "rate_limited",
+    "Too many requests. Please wait a moment and try again.",
+    { retryAfterSeconds },
+  );
 }

@@ -4,28 +4,18 @@ const SECONDARY_BUTTONS_SPAN = 228;
 
 let floatingButtonGlobalListenersAttached = false;
 
-function placeFloatingButton(
-  wrapper: HTMLDivElement,
-  left: number,
-  top: number
-): void {
+function placeFloatingButton(wrapper: HTMLDivElement, left: number, top: number): void {
   const maxLeft = Math.max(
     FLOATING_BUTTON_MARGIN,
-    window.innerWidth - wrapper.offsetWidth - FLOATING_BUTTON_MARGIN
+    window.innerWidth - wrapper.offsetWidth - FLOATING_BUTTON_MARGIN,
   );
   const maxTop = Math.max(
     FLOATING_BUTTON_MARGIN,
-    window.innerHeight - wrapper.offsetHeight - FLOATING_BUTTON_MARGIN
+    window.innerHeight - wrapper.offsetHeight - FLOATING_BUTTON_MARGIN,
   );
 
-  wrapper.style.left = `${Math.min(
-    Math.max(left, FLOATING_BUTTON_MARGIN),
-    maxLeft
-  )}px`;
-  wrapper.style.top = `${Math.min(
-    Math.max(top, FLOATING_BUTTON_MARGIN),
-    maxTop
-  )}px`;
+  wrapper.style.left = `${Math.min(Math.max(left, FLOATING_BUTTON_MARGIN), maxLeft)}px`;
+  wrapper.style.top = `${Math.min(Math.max(top, FLOATING_BUTTON_MARGIN), maxTop)}px`;
   wrapper.style.right = "auto";
   wrapper.style.bottom = "auto";
 }
@@ -33,11 +23,8 @@ function placeFloatingButton(
 function updateSecondaryButtonsDirection(wrapper: HTMLDivElement): void {
   const rect = wrapper.getBoundingClientRect();
   const availableAbove = rect.bottom - FLOATING_BUTTON_MARGIN;
-  const availableBelow =
-    window.innerHeight - rect.top - FLOATING_BUTTON_MARGIN;
-  const openUp =
-    availableAbove >= SECONDARY_BUTTONS_SPAN ||
-    availableAbove >= availableBelow;
+  const availableBelow = window.innerHeight - rect.top - FLOATING_BUTTON_MARGIN;
+  const openUp = availableAbove >= SECONDARY_BUTTONS_SPAN || availableAbove >= availableBelow;
 
   wrapper.classList.toggle("menu-up", openUp);
   wrapper.classList.toggle("menu-down", !openUp);
@@ -60,7 +47,7 @@ function attachFloatingButtonGlobalListeners(): void {
         Buttons.closeSecondaryButtons();
       }
     },
-    true
+    true,
   );
 
   document.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -70,9 +57,7 @@ function attachFloatingButtonGlobalListeners(): void {
   });
 
   window.addEventListener("resize", () => {
-    const wrapper = document.getElementById(
-      "wrapper-main-button"
-    ) as HTMLDivElement | null;
+    const wrapper = document.getElementById("wrapper-main-button") as HTMLDivElement | null;
 
     if (wrapper) {
       const rect = wrapper.getBoundingClientRect();
@@ -86,10 +71,7 @@ function attachFloatingButtonGlobalListeners(): void {
   });
 }
 
-function setupMainButtonInteraction(
-  wrapper: HTMLDivElement,
-  mainButton: HTMLButtonElement
-): void {
+function setupMainButtonInteraction(wrapper: HTMLDivElement, mainButton: HTMLButtonElement): void {
   let pointerId: number | null = null;
   let startX = 0;
   let startY = 0;
@@ -124,8 +106,7 @@ function setupMainButtonInteraction(
 
     if (
       !dragged &&
-      Math.hypot(event.clientX - startX, event.clientY - startY) <
-      MAIN_BUTTON_DRAG_THRESHOLD
+      Math.hypot(event.clientX - startX, event.clientY - startY) < MAIN_BUTTON_DRAG_THRESHOLD
     ) {
       return;
     }
@@ -134,11 +115,7 @@ function setupMainButtonInteraction(
     wrapper.classList.add("is-dragging");
     event.preventDefault();
 
-    placeFloatingButton(
-      wrapper,
-      event.clientX - offsetX,
-      event.clientY - offsetY
-    );
+    placeFloatingButton(wrapper, event.clientX - offsetX, event.clientY - offsetY);
   });
 
   const finishDrag = (event: PointerEvent): void => {
@@ -221,7 +198,7 @@ window.Buttons = {
     iconSize: string,
     className: string,
     id: string = "",
-    title: string = ""
+    title: string = "",
   ): HTMLButtonElement {
     const button: HTMLButtonElement = document.createElement("button");
 
@@ -269,7 +246,7 @@ window.Buttons = {
       "3x",
       "lecture-action-button",
       "summary",
-      "Summarize Lecture"
+      "Summarize Lecture",
     );
 
     const askButton: HTMLButtonElement = Buttons.createButton(
@@ -277,7 +254,7 @@ window.Buttons = {
       "3x",
       "lecture-action-button",
       "questions",
-      "Ask about the lecture"
+      "Ask about the lecture",
     );
 
     const quizButton: HTMLButtonElement = Buttons.createButton(
@@ -285,7 +262,7 @@ window.Buttons = {
       "3x",
       "lecture-action-button",
       "quiz",
-      "Practice Lecture Topics"
+      "Practice Lecture Topics",
     );
 
     container.appendChild(summaryButton);

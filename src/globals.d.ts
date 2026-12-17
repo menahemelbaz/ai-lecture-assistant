@@ -12,7 +12,7 @@ interface Window {
       iconSize: string,
       className: string,
       id?: string,
-      title?: string
+      title?: string,
     ): HTMLButtonElement;
     createButtons(): void;
     createMainButton(): HTMLButtonElement;
@@ -30,10 +30,7 @@ interface Window {
     restoreChatHistory(): void;
     clearChatMessages(): void;
     toggleChatPanel(): void;
-    addChatMessage(
-      text: string,
-      sender: "user" | "assistant"
-    ): HTMLDivElement | null;
+    addChatMessage(text: string, sender: "user" | "assistant"): HTMLDivElement | null;
     sendChatMessage(): void;
     createQuizPanel(): HTMLDivElement;
     toggleQuizPanel(): void;
@@ -48,7 +45,7 @@ interface Window {
     revealQuizAnswer(
       optionButtons: HTMLButtonElement[],
       options: QuizOption[],
-      chosen: QuizOption
+      chosen: QuizOption,
     ): void;
     renderQuizResults(): void;
     createSummaryPanel(): HTMLDivElement;

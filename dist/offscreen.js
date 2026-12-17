@@ -58,9 +58,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })()
         .then(sendResponse)
         .catch((error) => {
-        const message = error instanceof Error
-            ? error.message
-            : "Unexpected offscreen error";
+        const message = error instanceof Error ? error.message : "Unexpected offscreen error";
         sendResponse({
             ok: false,
             error: message,

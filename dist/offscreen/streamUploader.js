@@ -7,8 +7,10 @@
 import { buildWavBuffer } from "./wavEncoder.js";
 import { sendToBackground } from "./backgroundMessages.js";
 import { ServerApi } from "./serverApi.js";
-// Packets waiting behind the current upload (about 5 minutes of audio). When
-// uploads fall further behind, the oldest audio is dropped.
+/**
+ * Packets waiting behind the current upload (about 5 minutes of audio). When
+ * uploads fall further behind, the oldest audio is dropped.
+ */
 const MAX_QUEUED_PACKETS = 10;
 const RETRY_DELAYS_MS = [2000, 6000];
 const RETRYABLE_KINDS = new Set([
@@ -17,24 +19,28 @@ const RETRYABLE_KINDS = new Set([
     "upstream_failed",
     "network",
 ]);
-// A rate-limited chunk waits as long as the server asks (default 10 s, at most
-// 60 s) and is sent again, up to 3 times. Packets that arrive meanwhile wait in
-// the queue, whose cap still applies.
+/**
+ * A rate-limited chunk waits as long as the server asks (default 10 s, at most
+ * 60 s) and is sent again, up to 3 times. Packets that arrive meanwhile wait in
+ * the queue, whose cap still applies.
+ */
 const RATE_LIMIT_DEFAULT_WAIT_MS = 10000;
 const RATE_LIMIT_MAX_WAIT_MS = 60000;
 const MAX_RATE_LIMIT_RETRIES = 3;
-// Used if a quota error arrives without a usable reset time.
+/** Used if a quota error arrives without a usable reset time. */
 const FALLBACK_BLOCK_MS = 15 * 60 * 1000;
 let activeSessionId = null;
 let queue = [];
 let worker = null;
 let currentUpload = null;
-// Ends the wait before a retry early (the lecture session changed).
+/** Ends the wait before a retry early (the lecture session changed). */
 let endRetryWait = null;
-// Set while the user's quota is used up: new audio is dropped until then.
+/** Set while the user's quota is used up: new audio is dropped until then. */
 let uploadBlock = null;
-// Switches to a lecture session (null: none). Unsent audio of the previous
-// session is dropped and its running upload is cancelled.
+/**
+ * Switches to a lecture session (null: none). Unsent audio of the previous
+ * session is dropped and its running upload is cancelled.
+ */
 function setActiveSession(lectureSessionId) {
     if (lectureSessionId === activeSessionId) {
         return;
@@ -44,7 +50,7 @@ function setActiveSession(lectureSessionId) {
     currentUpload?.abort();
     endRetryWait?.();
 }
-// Waits before a retry; a session change ends the wait at once.
+/** Waits before a retry; a session change ends the wait at once. */
 function waitBeforeRetry(ms) {
     return new Promise((resolve) => {
         const done = () => {
@@ -61,7 +67,7 @@ function rateLimitWaitMs(retryAfterSeconds) {
         ? RATE_LIMIT_DEFAULT_WAIT_MS
         : Math.min(retryAfterSeconds * 1000, RATE_LIMIT_MAX_WAIT_MS);
 }
-// Tells the background about a failure so it can inform the user.
+/** Tells the background about a failure so it can inform the user. */
 async function reportFailure(failure) {
     console.warn(`Transcription failed: ${failure.errorKind}`);
     await sendToBackground({
@@ -71,9 +77,11 @@ async function reportFailure(failure) {
         quota: failure.quota,
     });
 }
-// One packet with its retries. Returns null if the lecture session ended or
-// changed in the meantime. Rate-limit retries are counted apart from the
-// retries for other temporary failures.
+/**
+ * One packet with its retries. Returns null if the lecture session ended or
+ * changed in the meantime. Rate-limit retries are counted apart from the
+ * retries for other temporary failures.
+ */
 async function transcribe(item) {
     const wav = buildWavBuffer(item.packet, item.sampleRate);
     let attempt = 0;
@@ -169,7 +177,7 @@ function queueUpload(packet, sampleRate, lectureSessionId) {
     }
     worker ?? (worker = drainQueue());
 }
-// Waits until everything queued has been transcribed, at most `timeoutMs`.
+/** Waits until everything queued has been transcribed, at most `timeoutMs`. */
 async function waitForPendingUploads(timeoutMs) {
     let timeoutId;
     await Promise.race([
@@ -180,7 +188,7 @@ async function waitForPendingUploads(timeoutMs) {
     ]);
     clearTimeout(timeoutId);
 }
-// The user signed in or out: the quota of the previous account is irrelevant.
+/** The user signed in or out: the quota of the previous account is irrelevant. */
 function clearUploadBlock() {
     uploadBlock = null;
 }

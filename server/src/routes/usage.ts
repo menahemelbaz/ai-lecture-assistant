@@ -12,8 +12,8 @@ import type { FastifyInstance } from "fastify";
 import { userOf, type RouteDeps } from "./types.js";
 
 export async function usageRoutes(app: FastifyInstance, { quota }: RouteDeps): Promise<void> {
-    app.get("/v1/usage", async (request) => ({
-        ok: true,
-        ...(await quota.summary(userOf(request))),
-    }));
+  app.get("/v1/usage", async (request) => ({
+    ok: true,
+    ...(await quota.summary(userOf(request))),
+  }));
 }

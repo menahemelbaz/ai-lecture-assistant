@@ -15,8 +15,7 @@ function updateSecondaryButtonsDirection(wrapper) {
     const rect = wrapper.getBoundingClientRect();
     const availableAbove = rect.bottom - FLOATING_BUTTON_MARGIN;
     const availableBelow = window.innerHeight - rect.top - FLOATING_BUTTON_MARGIN;
-    const openUp = availableAbove >= SECONDARY_BUTTONS_SPAN ||
-        availableAbove >= availableBelow;
+    const openUp = availableAbove >= SECONDARY_BUTTONS_SPAN || availableAbove >= availableBelow;
     wrapper.classList.toggle("menu-up", openUp);
     wrapper.classList.toggle("menu-down", !openUp);
 }
@@ -76,8 +75,7 @@ function setupMainButtonInteraction(wrapper, mainButton) {
             return;
         }
         if (!dragged &&
-            Math.hypot(event.clientX - startX, event.clientY - startY) <
-                MAIN_BUTTON_DRAG_THRESHOLD) {
+            Math.hypot(event.clientX - startX, event.clientY - startY) < MAIN_BUTTON_DRAG_THRESHOLD) {
             return;
         }
         dragged = true;

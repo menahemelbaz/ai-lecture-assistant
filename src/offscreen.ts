@@ -6,9 +6,7 @@ chrome.runtime.onMessage.addListener(
   (
     message: ExtensionMessage,
     _sender: chrome.runtime.MessageSender,
-    sendResponse: (
-      response: InternalCaptureResponse | ServerResult<string>
-    ) => void
+    sendResponse: (response: InternalCaptureResponse | ServerResult<string>) => void,
   ) => {
     if (message.target !== "offscreen") {
       return;
@@ -81,10 +79,7 @@ chrome.runtime.onMessage.addListener(
     })()
       .then(sendResponse)
       .catch((error: unknown) => {
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Unexpected offscreen error";
+        const message = error instanceof Error ? error.message : "Unexpected offscreen error";
 
         sendResponse({
           ok: false,
@@ -93,5 +88,5 @@ chrome.runtime.onMessage.addListener(
       });
 
     return true;
-  }
+  },
 );

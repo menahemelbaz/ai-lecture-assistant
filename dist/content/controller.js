@@ -4,34 +4,34 @@
 const PANEL_MARGIN = 12;
 const PANEL_BUTTON_GAP = 16;
 const PANEL_DRAG_THRESHOLD = 4;
-const PANEL_IDS = [
-    "lecture-chat-panel",
-    "lecture-quiz-panel",
-    "lecture-summary-panel",
-];
-// Number of questions in one practice set.
+const PANEL_IDS = ["lecture-chat-panel", "lecture-quiz-panel", "lecture-summary-panel"];
+/** Number of questions in one practice set. */
 const QUIZ_SET_SIZE = 5;
-// Starter questions shown on the empty chat screen.
+/** Starter questions shown on the empty chat screen. */
 const CHAT_SUGGESTIONS = [
     { icon: "list", text: "Summarize what's been said so far" },
     { icon: "bulb", text: "Explain the last concept" },
     { icon: "star", text: "Give me an example" },
 ];
 let quizSession = null;
-// Incremented on every quiz screen change so late responses are ignored.
+/** Incremented on every quiz screen change so late responses are ignored. */
 let quizRequestToken = 0;
-// Whether topics are loading or on screen. Every topics request costs an AI
-// action, so reopening the panel must not send another one.
+/**
+ * Whether topics are loading or on screen. Every topics request costs an AI
+ * action, so reopening the panel must not send another one.
+ */
 let quizTopicsActive = false;
-// The last generated summary, kept while its panel exists.
+/** The last generated summary, kept while its panel exists. */
 let cachedSummary = null;
 let summaryRequestPending = false;
-// Incremented when the lecture or the panel changes, so a late summary of the
-// previous lecture is ignored.
+/**
+ * Incremented when the lecture or the panel changes, so a late summary of the
+ * previous lecture is ignored.
+ */
 let summaryRequestToken = 0;
-// Whether the lecture video is currently playing (drives the status pills).
+/** Whether the lecture video is currently playing (drives the status pills). */
 let lecturePlaying = false;
-// Capture is paused although a video may play: it is a different lecture.
+/** Capture is paused although a video may play: it is a different lecture. */
 let captureHeld = false;
 function getLogoUrl() {
     return chrome.runtime.getURL("images/logo.png");
@@ -101,8 +101,7 @@ function setupPanelDrag(panel) {
             return;
         }
         if (!dragged &&
-            Math.hypot(event.clientX - startX, event.clientY - startY) <
-                PANEL_DRAG_THRESHOLD) {
+            Math.hypot(event.clientX - startX, event.clientY - startY) < PANEL_DRAG_THRESHOLD) {
             return;
         }
         dragged = true;
@@ -125,7 +124,7 @@ function setupPanelDrag(panel) {
     header.addEventListener("pointerup", finishDrag);
     header.addEventListener("pointercancel", finishDrag);
 }
-// Builds the shared panel shell: gradient header, scrollable body, footer.
+/** Builds the shared panel shell: gradient header, scrollable body, footer. */
 function createSidePanel(id, title) {
     const panel = document.createElement("div");
     panel.id = id;
@@ -153,9 +152,7 @@ function createSidePanel(id, title) {
     if (titleElement) {
         titleElement.textContent = title;
     }
-    panel
-        .querySelector(".la-panel-close")
-        ?.addEventListener("click", () => {
+    panel.querySelector(".la-panel-close")?.addEventListener("click", () => {
         hidePanel(panel);
     });
     document.body.appendChild(panel);
@@ -167,8 +164,10 @@ function createSidePanel(id, title) {
         footer: panel.querySelector(".la-panel-footer"),
     };
 }
-// Opens a panel next to the main button (or where the user dragged it) and
-// closes the other panels.
+/**
+ * Opens a panel next to the main button (or where the user dragged it) and
+ * closes the other panels.
+ */
 function showPanel(panel) {
     for (const id of PANEL_IDS) {
         const other = getPanel(id);
@@ -195,7 +194,7 @@ function hidePanel(panel) {
     }
     panel.style.display = "none";
 }
-// Toggles a panel and reports whether it is now open.
+/** Toggles a panel and reports whether it is now open. */
 function togglePanel(panel) {
     if (isPanelOpen(panel)) {
         hidePanel(panel);
@@ -214,11 +213,9 @@ function updateStatusElements() {
             text.textContent = label;
         }
     });
-    document
-        .getElementById("wrapper-main-button")
-        ?.classList.toggle("is-recording", transcribing);
+    document.getElementById("wrapper-main-button")?.classList.toggle("is-recording", transcribing);
 }
-// Small helper for building elements with a class and optional text.
+/** Small helper for building elements with a class and optional text. */
 function el(tag, className, text) {
     const element = document.createElement(tag);
     element.className = className;
@@ -252,8 +249,10 @@ const SIGN_IN_ACTION = {
     label: "Sign in with Google",
     onClick: () => ContentUI.openOptionsPage(),
 };
-// The buttons that fit a failed request. Retrying cannot help with a used-up
-// quota. A signed-out user signs in on the options page, then retries here.
+/**
+ * The buttons that fit a failed request. Retrying cannot help with a used-up
+ * quota. A signed-out user signs in on the options page, then retries here.
+ */
 function actionsForError(errorKind, retry) {
     switch (errorKind) {
         case "not_signed_in":
@@ -278,7 +277,7 @@ function makeActionButton(action) {
     button.addEventListener("click", action.onClick);
     return button;
 }
-// Renders a centered loading, error or info message into a panel body.
+/** Renders a centered loading, error or info message into a panel body. */
 function renderStatus(target, kind, message, ...actions) {
     target.textContent = "";
     const box = el("div", `la-state la-state-${kind}`);
@@ -334,7 +333,7 @@ function renderChatWelcome(container) {
     welcome.appendChild(suggestions);
     container.appendChild(welcome);
 }
-// Fills an assistant card with the final answer (or an error message).
+/** Fills an assistant card with the final answer (or an error message). */
 function fillAssistantMessage(message, text, isError = false, action) {
     const content = message.querySelector(".la-answer-content");
     if (!content) {
@@ -406,8 +405,10 @@ function requestQuizQuestion(session) {
         });
     });
 }
-// Sends QUIZ_TOPICS, which starts a new practice set on the server. The
-// callback is skipped when the quiz screen changed in the meantime.
+/**
+ * Sends QUIZ_TOPICS, which starts a new practice set on the server. The
+ * callback is skipped when the quiz screen changed in the meantime.
+ */
 function requestQuizTopics(loadingText, onResponse) {
     const body = getQuizBody();
     if (!body) {
@@ -428,7 +429,7 @@ function requestQuizTopics(loadingText, onResponse) {
             : response);
     });
 }
-// Shows why a practice set could not be started. Returns false when it could.
+/** Shows why a practice set could not be started. Returns false when it could. */
 function renderQuizStartProblem(body, response, retry) {
     if (!response.ok) {
         quizTopicsActive = false;
@@ -442,8 +443,10 @@ function renderQuizStartProblem(body, response, retry) {
     }
     return false;
 }
-// Called when the quiz panel opens: keeps an unfinished set or the topics on
-// screen, and otherwise loads what is missing.
+/**
+ * Called when the quiz panel opens: keeps an unfinished set or the topics on
+ * screen, and otherwise loads what is missing.
+ */
 function ensureQuizContent() {
     if (quizSession) {
         if (quizSession.failed) {
@@ -489,7 +492,7 @@ function setSummaryExportEnabled(enabled) {
         exportButton.disabled = !enabled;
     }
 }
-// Offered when regenerating fails and there is nothing to retry.
+/** Offered when regenerating fails and there is nothing to retry. */
 function previousSummaryAction() {
     const summary = cachedSummary;
     return summary
@@ -500,8 +503,10 @@ function previousSummaryAction() {
         }
         : undefined;
 }
-// Moves punctuation that directly follows display math ("$$...$$.") inside
-// the math, so it is not left alone on its own line after the block.
+/**
+ * Moves punctuation that directly follows display math ("$$...$$.") inside
+ * the math, so it is not left alone on its own line after the block.
+ */
 function attachPunctuationToDisplayMath(text) {
     return text
         .replace(/\$\$([^$]+?)\$\$[ \t]*([.,;:])/g, (_m, expr, punct) => `$$${expr.trimEnd()}${punct}$$`)
@@ -872,7 +877,10 @@ window.Controller = {
             return;
         }
         if (!response.enoughContent || !response.options?.length) {
-            renderStatus(body, "info", "A question cannot be prepared for this topic right now.", { label: "Choose another topic", onClick: () => Controller.loadQuizTopics() });
+            renderStatus(body, "info", "A question cannot be prepared for this topic right now.", {
+                label: "Choose another topic",
+                onClick: () => Controller.loadQuizTopics(),
+            });
             return;
         }
         Controller.renderQuizQuestion(response.question || "", response.options);
@@ -1244,9 +1252,7 @@ window.Controller = {
                 expression = segment.slice(2, -2);
                 isDisplay = false;
             }
-            else if (segment.startsWith("$") &&
-                segment.endsWith("$") &&
-                segment.length > 2) {
+            else if (segment.startsWith("$") && segment.endsWith("$") && segment.length > 2) {
                 expression = segment.slice(1, -1);
                 isDisplay = false;
             }

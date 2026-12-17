@@ -30,10 +30,10 @@
   --la-red-tint: #fdecec;
   --la-red-border: #f3c4c4;
   --la-recording: #e5484d;
-  --la-font: "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    Helvetica, Arial, sans-serif;
-  --la-font-display: "Rubik", "Heebo", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Arial, sans-serif;
+  --la-font:
+    "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --la-font-display:
+    "Rubik", "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
 
 /* ===== Floating Buttons ===== */
@@ -70,7 +70,10 @@
   box-shadow:
     0 6px 18px rgba(230, 126, 34, 0.4),
     0 2px 6px rgba(0, 0, 0, 0.2);
-  transition: transform 0.2s ease, box-shadow 0.25s ease, filter 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.25s ease,
+    filter 0.2s ease;
 }
 
 #wrapper-main-button.is-dragging .main-button {
@@ -179,7 +182,10 @@
   box-shadow:
     0 5px 14px rgba(230, 126, 34, 0.35),
     0 2px 5px rgba(0, 0, 0, 0.18);
-  transition: transform 0.2s ease, box-shadow 0.3s ease, background 0.25s ease,
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.3s ease,
+    background 0.25s ease,
     filter 0.2s ease;
 }
 
@@ -362,8 +368,13 @@
 }
 
 @keyframes la-live {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
-  50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); }
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0);
+  }
 }
 
 .la-icon-button {
@@ -474,7 +485,10 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .la-button-primary {
@@ -669,7 +683,9 @@
   color: var(--la-ink);
   text-align: start;
   box-shadow: 0 1px 2px rgba(80, 40, 10, 0.06);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .la-suggestion:hover {
@@ -826,7 +842,9 @@
   border: 1.5px solid var(--la-border-strong);
   border-radius: 14px;
   background: #ffffff;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .la-chat-input-row:focus-within {
@@ -1000,7 +1018,9 @@
   text-align: start;
   font-size: 14.5px;
   line-height: 1.4;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 
 .lecture-quiz-option:not(:disabled):hover {
@@ -1314,8 +1334,15 @@
   gap: 12px;
   background: #ffffff;
   color: #242424;
-  font-family: "Heebo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    Helvetica, Arial, sans-serif;
+  font-family:
+    "Heebo",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
   border: 1px solid #e7e3df;
   border-radius: 12px;
   box-shadow: 0 8px 28px rgba(36, 36, 36, 0.16);

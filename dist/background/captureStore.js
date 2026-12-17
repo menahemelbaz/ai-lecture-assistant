@@ -1,18 +1,16 @@
 const CAPTURE_STATE_STORAGE_KEY = "activeCaptureState";
-// Verifies that a value loaded from storage is a valid capture record.
+/** Verifies that a value loaded from storage is a valid capture record. */
 function isCaptureRecord(value) {
     if (!value || typeof value !== "object") {
         return false;
     }
     const record = value;
     return (record.mode === "tab" &&
-        (record.status === "armed" ||
-            record.status === "recording" ||
-            record.status === "paused") &&
+        (record.status === "armed" || record.status === "recording" || record.status === "paused") &&
         typeof record.tabId === "number" &&
         typeof record.updatedAt === "number");
 }
-// Reads the persisted state used to restore capture after a service worker restart.
+/** Reads the persisted state used to restore capture after a service worker restart. */
 async function getCaptureState() {
     try {
         const result = await chrome.storage.local.get(CAPTURE_STATE_STORAGE_KEY);
@@ -24,7 +22,7 @@ async function getCaptureState() {
         return null;
     }
 }
-// Persists a capture record or removes the stored state when passed null.
+/** Persists a capture record or removes the stored state when passed null. */
 async function setCaptureState(record) {
     try {
         if (record === null) {
@@ -39,7 +37,7 @@ async function setCaptureState(record) {
         console.error("Error saving capture state:", err);
     }
 }
-// Updates the status and timestamp of the currently stored capture record.
+/** Updates the status and timestamp of the currently stored capture record. */
 async function updateCaptureStatus(status) {
     const current = await getCaptureState();
     if (!current) {
@@ -51,7 +49,7 @@ async function updateCaptureStatus(status) {
         updatedAt: Date.now(),
     });
 }
-// Removes the persisted capture state after recording ends.
+/** Removes the persisted capture state after recording ends. */
 async function clearCaptureState() {
     await setCaptureState(null);
 }

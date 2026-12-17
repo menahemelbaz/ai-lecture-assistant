@@ -1,13 +1,13 @@
 import { StreamUploader } from "./streamUploader.js";
 const TARGET_SAMPLE_RATE = 16000;
-// Samples per audio callback (the ScriptProcessor buffer size).
+/** Samples per audio callback (the ScriptProcessor buffer size). */
 const BLOCK_SAMPLES = 4096;
-// The server rejects audio over 30 s or a body over 1 MiB.
+/** The server rejects audio over 30 s or a body over 1 MiB. */
 const MAX_PACKET_SECONDS = 30;
 const MAX_PACKET_BYTES = 1024 * 1024;
 const WAV_HEADER_BYTES = 44;
 const BYTES_PER_SAMPLE = 2;
-// Less buffered audio than this is not worth sending before an AI request.
+/** Less buffered audio than this is not worth sending before an AI request. */
 const MIN_FLUSH_SECONDS = 3;
 const FLUSH_WAIT_MS = 5000;
 let capturedStream = null;
@@ -18,17 +18,17 @@ let playbackGainNode = null;
 let silentGainNode = null;
 let bufferedChunks = [];
 let bufferedSamples = 0;
-// When each buffered block was received (parallel to bufferedChunks).
+/** When each buffered block was received (parallel to bufferedChunks). */
 let bufferedTimes = [];
 let isCapturing = false;
-// The lecture session the buffered audio belongs to.
+/** The lecture session the buffered audio belongs to. */
 let lectureSessionId = null;
 function resetBufferedAudio() {
     bufferedChunks = [];
     bufferedTimes = [];
     bufferedSamples = 0;
 }
-// Detach the current buffer before upload so new samples can accumulate separately.
+/** Detach the current buffer before upload so new samples can accumulate separately. */
 function takeBufferedAudio() {
     if (bufferedSamples === 0) {
         return null;
@@ -43,18 +43,18 @@ function takeBufferedAudio() {
 function getCurrentSampleRate() {
     return audioContext?.sampleRate ?? TARGET_SAMPLE_RATE;
 }
-// The most samples one packet may hold at this sample rate.
+/** The most samples one packet may hold at this sample rate. */
 function getMaxPacketSamples(sampleRate) {
     return Math.min(Math.floor(sampleRate * MAX_PACKET_SECONDS), Math.floor((MAX_PACKET_BYTES - WAV_HEADER_BYTES) / BYTES_PER_SAMPLE));
 }
-// Hands the buffered audio to the uploader without waiting for it.
+/** Hands the buffered audio to the uploader without waiting for it. */
 function queueBufferedAudio() {
     const packet = takeBufferedAudio();
     if (packet && lectureSessionId !== null) {
         StreamUploader.queueUpload(packet, getCurrentSampleRate(), lectureSessionId);
     }
 }
-// Disconnect each node independently because the graph may be partially initialized.
+/** Disconnect each node independently because the graph may be partially initialized. */
 function disconnectAudioGraph() {
     try {
         sourceNode?.disconnect();
@@ -126,7 +126,7 @@ async function startTabCapture(streamId) {
     // Remain paused until the content script reports that video playback has started.
     isCapturing = false;
 }
-// Queues what was recorded so far; the upload continues in the background.
+/** Queues what was recorded so far; the upload continues in the background. */
 function pauseTabCapture() {
     if (!isCapturing) {
         return;
@@ -134,10 +134,12 @@ function pauseTabCapture() {
     isCapturing = false;
     queueBufferedAudio();
 }
-// Pauses because the tab now plays a different lecture. Audio received since
-// that video started is dropped. The rest belongs to the recorded lecture: it
-// stays buffered and is sent if that lecture continues, or discarded with its
-// transcript if the user starts a new session.
+/**
+ * Pauses because the tab now plays a different lecture. Audio received since
+ * that video started is dropped. The rest belongs to the recorded lecture: it
+ * stays buffered and is sent if that lecture continues, or discarded with its
+ * transcript if the user starts a new session.
+ */
 function holdTabCapture(discardSince) {
     isCapturing = false;
     const firstDropped = bufferedTimes.findIndex((time) => time >= discardSince);
@@ -148,8 +150,10 @@ function holdTabCapture(discardSince) {
     bufferedTimes = bufferedTimes.slice(0, firstDropped);
     bufferedSamples = bufferedChunks.reduce((total, chunk) => total + chunk.length, 0);
 }
-// Starts or continues recording for a lecture session. A new session id means
-// the previous transcript was deleted, so its unsent audio is discarded too.
+/**
+ * Starts or continues recording for a lecture session. A new session id means
+ * the previous transcript was deleted, so its unsent audio is discarded too.
+ */
 async function resumeTabCapture(sessionId) {
     if (!capturedStream || !audioContext || !processorNode) {
         throw new Error("Tab capture is not active");
@@ -162,15 +166,17 @@ async function resumeTabCapture(sessionId) {
     await audioContext.resume();
     isCapturing = true;
 }
-// Transcribes the audio buffered so far, so an AI request covers it.
+/** Transcribes the audio buffered so far, so an AI request covers it. */
 async function flushPendingAudio() {
     if (bufferedSamples >= MIN_FLUSH_SECONDS * getCurrentSampleRate()) {
         queueBufferedAudio();
     }
     await StreamUploader.waitForPendingUploads(FLUSH_WAIT_MS);
 }
-// Ends capture. The transcript is deleted on stop, so unsent audio is
-// discarded instead of using up the user's transcription minutes.
+/**
+ * Ends capture. The transcript is deleted on stop, so unsent audio is
+ * discarded instead of using up the user's transcription minutes.
+ */
 async function stopTabCapture() {
     isCapturing = false;
     lectureSessionId = null;

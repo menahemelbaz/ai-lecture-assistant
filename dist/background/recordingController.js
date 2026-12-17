@@ -1,19 +1,19 @@
 import { TranscriptStore } from "./transcriptStore.js";
 import { CaptureStore } from "./captureStore.js";
 import { TabCaptureController } from "./tabCaptureController.js";
-// Serializes recording state changes so pause, resume, and stop cannot overlap.
+/** Serializes recording state changes so pause, resume, and stop cannot overlap. */
 let recordingOperationQueue = Promise.resolve();
 function runRecordingOperation(operation) {
     const result = recordingOperationQueue.then(operation, operation);
     recordingOperationQueue = result.then(() => undefined, () => undefined);
     return result;
 }
-// Checks the persisted capture state so the result survives worker restarts.
+/** Checks the persisted capture state so the result survives worker restarts. */
 async function isActiveRecordingTab(tabId) {
     const capture = await CaptureStore.getCaptureState();
     return capture !== null && capture.tabId === tabId;
 }
-// Reconciles the persisted capture state with the offscreen document on startup.
+/** Reconciles the persisted capture state with the offscreen document on startup. */
 async function restoreCaptureState() {
     const capture = await CaptureStore.getCaptureState();
     if (!capture) {
@@ -29,7 +29,7 @@ async function restoreCaptureState() {
     // TRANSCRIPT_CHUNK messages, which the background listener handles. No
     // transcript connection needs to be re-established here.
 }
-// Arms tab capture while leaving audio recording paused until video playback.
+/** Arms tab capture while leaving audio recording paused until video playback. */
 async function beginRecordingForTab(tabId) {
     const existingCapture = await CaptureStore.getCaptureState();
     if (existingCapture !== null) {
@@ -60,9 +60,7 @@ async function beginRecordingForTab(tabId) {
     }
     catch (error) {
         await CaptureStore.clearCaptureState();
-        const message = error instanceof Error
-            ? error.message
-            : "Failed to start tab capture";
+        const message = error instanceof Error ? error.message : "Failed to start tab capture";
         console.error("tabCapture path failed:", message);
         return {
             ok: false,
@@ -70,9 +68,11 @@ async function beginRecordingForTab(tabId) {
         };
     }
 }
-// Stops recording when the tab plays a different lecture, so its audio never
-// reaches the current transcript. Capture stays paused until the user confirms
-// a new session or the original lecture plays again.
+/**
+ * Stops recording when the tab plays a different lecture, so its audio never
+ * reaches the current transcript. Capture stays paused until the user confirms
+ * a new session or the original lecture plays again.
+ */
 async function pauseForDifferentLecture(capture, videoStartedAt) {
     if (capture.status !== "recording") {
         return;
@@ -80,7 +80,7 @@ async function pauseForDifferentLecture(capture, videoStartedAt) {
     await TabCaptureController.pauseTabCapturePath(videoStartedAt);
     await CaptureStore.updateCaptureStatus("paused");
 }
-// Resumes audio capture for the armed tab and manages lecture-session changes.
+/** Resumes audio capture for the armed tab and manages lecture-session changes. */
 function resumeRecordingForTab(tabId, lectureContext, options) {
     return runRecordingOperation(async () => {
         const capture = await CaptureStore.getCaptureState();
@@ -140,9 +140,7 @@ function resumeRecordingForTab(tabId, lectureContext, options) {
             };
         }
         catch (error) {
-            const message = error instanceof Error
-                ? error.message
-                : "Failed to resume tab capture";
+            const message = error instanceof Error ? error.message : "Failed to resume tab capture";
             return {
                 ok: false,
                 error: message,
@@ -150,7 +148,7 @@ function resumeRecordingForTab(tabId, lectureContext, options) {
         }
     });
 }
-// Pauses the active capture after all earlier recording operations complete.
+/** Pauses the active capture after all earlier recording operations complete. */
 function pauseRecording() {
     return runRecordingOperation(async () => {
         const capture = await CaptureStore.getCaptureState();
@@ -175,9 +173,7 @@ function pauseRecording() {
             };
         }
         catch (error) {
-            const message = error instanceof Error
-                ? error.message
-                : "Failed to pause tab capture";
+            const message = error instanceof Error ? error.message : "Failed to pause tab capture";
             return {
                 ok: false,
                 error: message,
@@ -185,7 +181,7 @@ function pauseRecording() {
         }
     });
 }
-// Stops capture and clears both the persisted state and lecture session.
+/** Stops capture and clears both the persisted state and lecture session. */
 function endRecording() {
     return runRecordingOperation(async () => {
         const capture = await CaptureStore.getCaptureState();
@@ -210,9 +206,7 @@ function endRecording() {
             // Clear local state even when stopping fails to avoid a stale recording state.
             await CaptureStore.clearCaptureState();
             await TranscriptStore.clearSession();
-            const message = error instanceof Error
-                ? error.message
-                : "Failed to stop tab capture";
+            const message = error instanceof Error ? error.message : "Failed to stop tab capture";
             return {
                 ok: false,
                 error: message,

@@ -1,23 +1,25 @@
 import { formatResetTime } from "../background/errorMessages.js";
-// Consent to sending lecture data through the extension's server. The
-// background reads the same key and stops capture when it is removed.
+/**
+ * Consent to sending lecture data through the extension's server. The
+ * background reads the same key and stops capture when it is removed.
+ */
 const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
 // ---- Page state (null: not known yet) ----
 let isSignedIn = null;
 let hasConsent = null;
 let signingIn = false;
 let signingOut = false;
-// Account deletion: the in-card confirmation is open / the request is running.
+/** Account deletion: the in-card confirmation is open / the request is running. */
 let confirmingDelete = false;
 let deletingAccount = false;
 let accountEmail = "";
 let accountUsage = null;
 let accountUsageError = null;
-// Result of the last sign-in attempt (or status load), shown in the signed-out view.
+/** Result of the last sign-in attempt (or status load), shown in the signed-out view. */
 let signInMessage = null;
-// Result of the last failed sign-out, shown in the signed-in notice box.
+/** Result of the last failed sign-out, shown in the signed-in notice box. */
 let signOutError = null;
-// Result of the last failed account deletion, shown under the confirmation.
+/** Result of the last failed account deletion, shown under the confirmation. */
 let deleteError = null;
 function byId(id) {
     return document.getElementById(id);
@@ -62,7 +64,7 @@ function renderUsage() {
     const resetAt = formatResetTime(usage.resetsAt);
     setText("usage-reset", resetAt ? `Resets ${resetAt} (midnight Israel time).` : "");
 }
-// The most important notice for a signed-in user, or null when all is well.
+/** The most important notice for a signed-in user, or null when all is well. */
 function accountNotice() {
     if (accountUsageError) {
         return { text: accountUsageError, isWarning: false };
@@ -110,8 +112,10 @@ function renderNotice() {
     notice.textContent = current?.text ?? "";
     notice.classList.toggle("is-warning", current?.isWarning === true);
 }
-// The single consent block sits first in the signed-out view and, in the
-// signed-in view, just above account deletion.
+/**
+ * The single consent block sits first in the signed-out view and, in the
+ * signed-in view, just above account deletion.
+ */
 function placeConsentBlock(signedIn) {
     const block = byId("consent-block");
     const signedOutView = byId("account-signed-out");
@@ -236,8 +240,7 @@ function sendAuthMessage(type) {
             if (chrome.runtime.lastError || !response) {
                 resolve({
                     ok: false,
-                    error: chrome.runtime.lastError?.message ??
-                        "No response from the extension.",
+                    error: chrome.runtime.lastError?.message ?? "No response from the extension.",
                 });
                 return;
             }
@@ -247,9 +250,9 @@ function sendAuthMessage(type) {
 }
 function applyAccount(response) {
     isSignedIn = response.ok && response.signedIn === true;
-    accountEmail = isSignedIn ? response.email ?? "" : "";
-    accountUsage = isSignedIn ? response.usage ?? null : null;
-    accountUsageError = isSignedIn && !response.usage ? response.usageError ?? null : null;
+    accountEmail = isSignedIn ? (response.email ?? "") : "";
+    accountUsage = isSignedIn ? (response.usage ?? null) : null;
+    accountUsageError = isSignedIn && !response.usage ? (response.usageError ?? null) : null;
     if (!isSignedIn) {
         confirmingDelete = false;
         deleteError = null;
@@ -279,7 +282,7 @@ async function signIn() {
             // A closed Google window is not an error worth a red message.
             const cancelled = response.errorKind === "cancelled";
             signInMessage = {
-                text: cancelled ? "Sign-in was cancelled." : response.error ?? "Sign-in failed.",
+                text: cancelled ? "Sign-in was cancelled." : (response.error ?? "Sign-in failed."),
                 isError: !cancelled,
             };
             return;

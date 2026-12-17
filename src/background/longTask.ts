@@ -5,13 +5,13 @@
 const KEEP_ALIVE_INTERVAL_MS = 20_000;
 
 export async function runLongTask<T>(task: () => Promise<T>): Promise<T> {
-    const intervalId = setInterval(() => {
-        void chrome.runtime.getPlatformInfo();
-    }, KEEP_ALIVE_INTERVAL_MS);
+  const intervalId = setInterval(() => {
+    void chrome.runtime.getPlatformInfo();
+  }, KEEP_ALIVE_INTERVAL_MS);
 
-    try {
-        return await task();
-    } finally {
-        clearInterval(intervalId);
-    }
+  try {
+    return await task();
+  } finally {
+    clearInterval(intervalId);
+  }
 }

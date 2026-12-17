@@ -5,7 +5,9 @@
   "scripts": {
     "clean": "rm -rf dist",
     "build": "npm run clean && tsc && mkdir -p dist/options && cp src/options/options.html src/options/options.css dist/options/",
-    "watch": "tsc --watch"
+    "watch": "tsc --watch",
+    "format": "prettier --write src/ style/ offscreen.html server/src server/test server/scripts",
+    "format:check": "prettier --check src/ style/ offscreen.html server/src server/test server/scripts"
   },
   "keywords": [],
   "author": "",
@@ -13,6 +15,7 @@
   "description": "",
   "devDependencies": {
     "@types/chrome": "^0.1.36",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   }
 }
