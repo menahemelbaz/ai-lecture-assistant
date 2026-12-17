@@ -16,6 +16,7 @@ type ExtensionMessageType =
   | "QUIZ_QUESTION"
   | "TRANSCRIPT_CHUNK"
   | "TRANSCRIPTION_ERROR"
+  | "AUDIO_SILENCE"
   | "GET_SESSION_TOKEN"
   | "SESSION_REJECTED"
   | "AUTH_SIGN_IN"
@@ -121,6 +122,11 @@ interface ExtensionMessage {
   errorKind?: ServerErrorKind;
   resetsAt?: string;
   quota?: QuotaKind;
+  /**
+   * AUDIO_SILENCE: true when about a minute of captured audio was silent, false
+   * when sound arrives again after that.
+   */
+  silent?: boolean;
   /** GENERATE_SUMMARY_INTERNAL only. */
   transcript?: string;
   /** SESSION_REJECTED: SHA-256 of the rejected token, never the token itself. */

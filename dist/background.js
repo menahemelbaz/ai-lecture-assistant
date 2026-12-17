@@ -81,6 +81,22 @@ async function showCaptureFailure(failure) {
         // The page may be reloading; the next failing chunk tries again.
     }
 }
+/**
+ * Shows or removes the "no sound" notice in the lecture tab. Kept apart from
+ * capture errors: it never changes which error was shown.
+ */
+async function updateSilenceNotice(silent, lectureSessionId) {
+    const activeTabId = TranscriptStore.getActiveTabId();
+    if (activeTabId === null || lectureSessionId !== TranscriptStore.getCurrentSessionId()) {
+        return;
+    }
+    try {
+        await chrome.tabs.sendMessage(activeTabId, { type: "AUDIO_SILENCE", silent });
+    }
+    catch {
+        // The page may be reloading; the notice is only a hint.
+    }
+}
 /** Ends capture, deletes the lecture data and removes the UI from the tab. */
 async function stopCaptureInTab(tabId) {
     const stopResponse = await RecordingController.endRecording();
@@ -352,6 +368,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     quota: msg.quota,
                 });
             }
+            return { ok: true };
+        }
+        // The offscreen document heard no sound for about a minute of capture,
+        // or sound again after that.
+        if (msg && msg.type === "AUDIO_SILENCE") {
+            if (!isFromOffscreenDocument(sender)) {
+                return { ok: false, error: "Not allowed" };
+            }
+            await updateSilenceNotice(msg.silent === true, msg.lectureSessionId);
             return { ok: true };
         }
         if (msg && msg.type === "ASK_LECTURE") {

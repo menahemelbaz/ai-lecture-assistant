@@ -11,7 +11,13 @@ const DIFFERENT_LECTURE_NOTICE =
   "Transcription is paused because this video is a different lecture. " +
   "It continues when you return to the original lecture.";
 
+/** Shown when the recorded video plays muted, or when capture hears no sound. */
+const SILENCE_NOTICE = "No sound detected. Is the video muted in the player?";
+
 let lastClickTime = 0;
+
+/** The muted-player hint is shown for the current mute. */
+let mutedHintShown = false;
 
 /**
  * Capture waits for the recorded lecture: the tab shows a different one, or
@@ -83,6 +89,41 @@ function getVideoStartTime(video: HTMLVideoElement): number {
   return now - startedAt <= NEW_VIDEO_WINDOW ? startedAt : now;
 }
 
+function isMuted(video: HTMLVideoElement): boolean {
+  return video.muted || video.volume === 0;
+}
+
+/**
+ * A video muted in the player gives the tab capture only silence, so the hint
+ * is shown at once (at play start and on mute) instead of after the offscreen
+ * silence check. Unmuting removes it.
+ */
+function updateMutedHint(video: HTMLVideoElement, { playbackStarted = false } = {}): void {
+  if (video !== recordedVideo) {
+    return;
+  }
+
+  if (!isMuted(video)) {
+    if (mutedHintShown) {
+      mutedHintShown = false;
+      ContentUI.dismissSilenceNotice();
+    }
+
+    return;
+  }
+
+  if (video.paused || video.ended || waitingForRecordedLecture) {
+    return;
+  }
+
+  if (mutedHintShown && !playbackStarted) {
+    return;
+  }
+
+  mutedHintShown = true;
+  ContentUI.showSilenceNotice(SILENCE_NOTICE);
+}
+
 function setWaitingForRecordedLecture(waiting: boolean): void {
   waitingForRecordedLecture = waiting;
   Controller.setCaptureHeld(waiting);
@@ -138,6 +179,7 @@ function requestRecordingStart(
         videosStartedAfterUserClick.add(video);
         setWaitingForRecordedLecture(false);
         ContentUI.dismissCaptureNotice();
+        updateMutedHint(video, { playbackStarted: true });
       }
 
       if (response?.requiresSessionConfirmation) {
@@ -234,6 +276,7 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === "CAPTURE_DISARMED") {
       recordedVideo = null;
+      mutedHintShown = false;
       setWaitingForRecordedLecture(false);
       ContentUI.hideExtensionButtons();
 
@@ -256,6 +299,20 @@ chrome.runtime.onMessage.addListener(
         ok: true,
         info: "Capture error shown",
       });
+
+      return true;
+    }
+
+    // About a minute of captured audio had no sound, or sound arrived again.
+    // A muted player keeps its own hint until it is unmuted.
+    if (message.type === "AUDIO_SILENCE") {
+      if (message.silent === true) {
+        ContentUI.showSilenceNotice(SILENCE_NOTICE);
+      } else if (!(recordedVideo && isMuted(recordedVideo))) {
+        ContentUI.dismissSilenceNotice();
+      }
+
+      sendResponse({ ok: true });
 
       return true;
     }
@@ -311,6 +368,11 @@ window.Manager = {
     }
 
     videosWithPlayListener.add(video);
+
+    // Muting or unmuting the recorded video in the player.
+    video.addEventListener("volumechange", () => {
+      updateMutedHint(video);
+    });
 
     // A new source in the same element is a new playback start.
     video.addEventListener("loadstart", () => {

@@ -74,6 +74,8 @@ interface Window {
     showCaptureError(message: string, errorKind?: ServerErrorKind): void;
     showCaptureNotice(message: string): void;
     dismissCaptureNotice(): void;
+    showSilenceNotice(message: string): void;
+    dismissSilenceNotice(): void;
     openOptionsPage(): void;
   };
 }
