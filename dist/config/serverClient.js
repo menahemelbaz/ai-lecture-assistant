@@ -52,7 +52,7 @@ function parseFailure(body, status) {
     if (typeof body.resetsAt === "string" && Number.isFinite(Date.parse(body.resetsAt))) {
         failure.resetsAt = body.resetsAt;
     }
-    if (body.quota === "audio" || body.quota === "ai_actions") {
+    if (body.quota === "audio" || body.quota === "ai_actions" || body.quota === "board_frames") {
         failure.quota = body.quota;
     }
     if (typeof body.reason === "string") {
@@ -159,6 +159,19 @@ function parseQuizQuestion(body) {
     }
     return { enoughContent: true, question, options };
 }
+const BOARD_KINDS = new Set(["slide", "whiteboard", "tablet", "other"]);
+function parseBoardReading(body) {
+    if (typeof body.hasContent !== "boolean" || typeof body.text !== "string") {
+        return null;
+    }
+    return {
+        hasContent: body.hasContent,
+        kind: typeof body.kind === "string" && BOARD_KINDS.has(body.kind)
+            ? body.kind
+            : "other",
+        text: body.text,
+    };
+}
 function isPositiveInteger(value) {
     return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
@@ -234,6 +247,11 @@ export function createServerClient(tokenSource) {
         },
         quizQuestion(request) {
             return postJson("/v1/quiz/question", request, DEFAULT_TIMEOUT_MS, parseQuizQuestion);
+        },
+        // One board frame (JPEG, plain base64). The image detail is the server's
+        // choice: no ?detail is ever sent.
+        board(request) {
+            return postJson("/v1/board", request, DEFAULT_TIMEOUT_MS, parseBoardReading);
         },
         // Deletes the signed-in user on the server. No body, no Content-Type.
         deleteAccount() {

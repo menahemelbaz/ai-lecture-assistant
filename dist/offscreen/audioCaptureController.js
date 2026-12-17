@@ -1,6 +1,7 @@
 import { StreamUploader } from "./streamUploader.js";
 import { measureSilence } from "./silenceDetector.js";
 import { sendToBackground } from "./backgroundMessages.js";
+import { BoardWatcher } from "./boardWatcher.js";
 const TARGET_SAMPLE_RATE = 16000;
 /** Samples per audio callback (the ScriptProcessor buffer size). */
 const BLOCK_SAMPLES = 4096;
@@ -17,6 +18,14 @@ const FLUSH_WAIT_MS = 5000;
  * sound arrives. About 60 s: two full packets, each just under 30 s.
  */
 const SILENCE_NOTICE_SECONDS = 55;
+/**
+ * Board capture video: the tab at its real pixel size (Chrome otherwise may
+ * deliver a small default), at a low frame rate since only still pictures are
+ * read.
+ */
+const BOARD_VIDEO_MAX_WIDTH = 3840;
+const BOARD_VIDEO_MAX_HEIGHT = 2160;
+const BOARD_VIDEO_MAX_FRAME_RATE = 2;
 let capturedStream = null;
 let audioContext = null;
 let sourceNode = null;
@@ -131,18 +140,46 @@ function disconnectAudioGraph() {
     playbackGainNode = null;
     silentGainNode = null;
 }
-async function startTabCapture(streamId) {
-    await stopTabCapture();
-    const constraints = {
-        audio: {
-            mandatory: {
-                chromeMediaSource: "tab",
-                chromeMediaSourceId: streamId,
-            },
+/**
+ * Audio, plus the tab's video for board capture. Both come from one call: a
+ * second capture of an already captured tab is likely to fail. If the call
+ * with video fails, audio is requested alone exactly as without board capture.
+ */
+async function getTabStream(streamId, withVideo) {
+    const audio = {
+        mandatory: {
+            chromeMediaSource: "tab",
+            chromeMediaSourceId: streamId,
         },
-        video: false,
     };
-    capturedStream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (withVideo) {
+        try {
+            return await navigator.mediaDevices.getUserMedia({
+                audio,
+                video: {
+                    mandatory: {
+                        chromeMediaSource: "tab",
+                        chromeMediaSourceId: streamId,
+                        maxWidth: BOARD_VIDEO_MAX_WIDTH,
+                        maxHeight: BOARD_VIDEO_MAX_HEIGHT,
+                        maxFrameRate: BOARD_VIDEO_MAX_FRAME_RATE,
+                    },
+                },
+            });
+        }
+        catch (error) {
+            console.warn("Tab video capture failed; board capture is off for this capture:", error);
+        }
+    }
+    return await navigator.mediaDevices.getUserMedia({ audio, video: false });
+}
+async function startTabCapture(streamId, boardCapture = false) {
+    await stopTabCapture();
+    capturedStream = await getTabStream(streamId, boardCapture);
+    const videoTrack = capturedStream.getVideoTracks()[0];
+    if (videoTrack) {
+        BoardWatcher.attach(videoTrack);
+    }
     // Route the captured audio back to the output so the tab remains audible.
     audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
     await audioContext.resume();
@@ -196,6 +233,7 @@ function pauseTabCapture() {
  */
 function holdTabCapture(discardSince) {
     isCapturing = false;
+    BoardWatcher.hold();
     const firstDropped = bufferedTimes.findIndex((time) => time >= discardSince);
     if (firstDropped === -1) {
         return;
@@ -217,6 +255,7 @@ async function resumeTabCapture(sessionId) {
         silentStreakSeconds = 0;
         lectureSessionId = sessionId;
         StreamUploader.setActiveSession(sessionId);
+        BoardWatcher.setSession(sessionId);
     }
     await audioContext.resume();
     isCapturing = true;
@@ -242,6 +281,8 @@ async function stopTabCapture() {
     silenceNoticeSent = false;
     resetBufferedAudio();
     StreamUploader.setActiveSession(null);
+    BoardWatcher.detach();
+    BoardWatcher.setSession(null);
     if (processorNode) {
         processorNode.onaudioprocess = null;
     }

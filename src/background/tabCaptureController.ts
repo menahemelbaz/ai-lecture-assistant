@@ -1,3 +1,5 @@
+import { isBoardCaptureEnabled } from "../config/board.js";
+
 /** Converts Chrome's callback-based messaging API into a typed Promise. */
 function sendRuntimeMessage<T>(message: ExtensionMessage): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -53,6 +55,7 @@ async function startTabCapturePath(tabId: number): Promise<void> {
     type: "START_TAB_CAPTURE_INTERNAL",
     target: "offscreen",
     streamId,
+    boardCapture: await isBoardCaptureEnabled(),
   });
 
   if (!response.ok) {
@@ -145,6 +148,28 @@ async function flushPendingAudio(): Promise<void> {
 }
 
 /**
+ * Passes the page's video state to the offscreen board watcher. Best effort:
+ * a lost state only means one check is skipped.
+ */
+async function forwardBoardState(
+  boardState: BoardPageState,
+  lectureSessionId: string,
+): Promise<void> {
+  try {
+    if (await hasOffscreenDocument()) {
+      await sendRuntimeMessage<InternalCaptureResponse>({
+        type: "BOARD_STATE_INTERNAL",
+        target: "offscreen",
+        boardState,
+        lectureSessionId,
+      });
+    }
+  } catch (error) {
+    console.debug("Could not forward the board state:", error);
+  }
+}
+
+/**
  * Runs the summary request in the offscreen document: it can take over 30 s,
  * and Chrome terminates a service worker whose fetch takes that long.
  * Returns null when there is no offscreen document (capture is not active), or
@@ -193,6 +218,7 @@ export const TabCaptureController = {
   resumeTabCapturePath,
   stopTabCapturePath,
   flushPendingAudio,
+  forwardBoardState,
   requestSummary,
   notifyAccountChanged,
 };

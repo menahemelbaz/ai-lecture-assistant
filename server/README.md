@@ -175,7 +175,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `FREE_DAILY_AUDIO_MINUTES` | `60` | Free plan: transcription minutes per Israel day. |
 | `FREE_DAILY_AI_ACTIONS` | `15` | Free plan: AI actions per Israel day. |
 | `FREE_DAILY_BOARD_FRAMES` | `300` | Free plan: board frames (`/v1/board`) per Israel day. Not AI actions. |
-| `BOARD_IMAGE_DETAIL` | `high` | OpenAI image detail for `/v1/board` (`low`, `high`, `auto`); `?detail=` overrides per request. |
+| `BOARD_IMAGE_DETAIL` | `high` | OpenAI image detail for `/v1/board` (`low`, `high`, `auto`); `?detail=` overrides it for the dev token only. |
 | `BOARD_REASONING_EFFORT` | `low` | `reasoning_effort` for `/v1/board` (`none`, `low`, `medium`, `high`). |
 | `BOARD_MAX_COMPLETION_TOKENS` | `2000` | Output-token limit (including reasoning) for `/v1/board`. |
 | `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
@@ -211,7 +211,7 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
 | `POST /v1/quiz/topics` | `{ transcript }` | `{ ok, enoughContent, topics?, quizSetId? }` (1 action; refunded when there are no topics) |
 | `POST /v1/quiz/question` | `{ quizSetId, transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` (not an action; max 5 per set, set valid 2 h) |
-| `POST /v1/board[?detail=low\|high\|auto]` | `{ image, mimeType, previousText? }`: `image` plain base64 (no `data:` prefix), decoded ≤ 600 KB; `mimeType` `image/jpeg` \| `image/png` \| `image/webp`, must match the bytes; `previousText` ≤ 4000 chars | `{ ok, hasContent, kind: "slide" \| "whiteboard" \| "tablet" \| "other", text }` (1 board frame; refunded on failure or malformed model output). Text in the original language, math as LaTeX, `[unclear]` / `[unclear: …]` / `[Diagram: …]` markers, repeated slide headers/footers ignored; with `previousText`, only new content. The dev token also gets `debug: { model, detail, usage, costUsd, latencyMs }`. |
+| `POST /v1/board[?detail=low\|high\|auto]` | `{ image, mimeType, previousText? }`: `image` plain base64 (no `data:` prefix), decoded ≤ 600 KB; `mimeType` `image/jpeg` \| `image/png` \| `image/webp`, must match the bytes; `previousText` ≤ 4000 chars | `{ ok, hasContent, kind: "slide" \| "whiteboard" \| "tablet" \| "other", text }` (1 board frame; refunded on failure or malformed model output). Text in the original language, math as LaTeX, `[unclear]` / `[unclear: …]` / `[Diagram: …]` markers, repeated slide headers/footers ignored; with `previousText`, only new content. `?detail` is honored for the dev token only. The dev token also gets `debug: { model, detail, usage, costUsd, latencyMs }`. |
 | `GET /v1/usage` | — | `{ ok, plan, day, resetsAt, audio: { usedSeconds, limitSeconds }, aiActions: { used, limit }, boardFrames: { used, limit }, freeTierPaused, freeTierResetsAt? }` |
 
 | `errorKind` | HTTP | When |

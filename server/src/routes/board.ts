@@ -1,12 +1,13 @@
-// POST /v1/board[?detail=low|high|auto]   (2.1.0 board capture, phase A)
+// POST /v1/board[?detail=low|high|auto]   (2.1.0 board capture)
 //   Body: { image: <base64>, mimeType: "image/jpeg" | "image/png" | "image/webp",
 //           previousText?: string }
 //   Reads the slide / whiteboard / tablet content of one lecture video frame
 //   with the chat model. With previousText, only content new relative to it
 //   is returned.
 //   Response: { ok: true, hasContent, kind: "slide" | "whiteboard" | "tablet" | "other", text }
-//   A request with the dev token (local tests only) also gets
-//   `debug: { model, detail, usage, costUsd, latencyMs }` for scripts/board-test.mjs.
+//   ?detail is honored only for the dev token (local tests, scripts/board-test.mjs);
+//   every other request uses config.board.imageDetail. A request with the dev
+//   token also gets `debug: { model, detail, usage, costUsd, latencyMs }`.
 //
 // Quota: one board frame (a separate daily counter, not an AI action),
 // reserved before the call and refunded when it fails or the model's output
@@ -133,7 +134,11 @@ export async function boardRoutes(
     async (request, reply) => {
       const { image, mimeType } = request.body;
       const previousText = request.body.previousText?.trim() ?? "";
-      const detail = request.query.detail ?? config.board.imageDetail;
+      // Image detail sets the token cost, so only the dev token may choose it.
+      const detail =
+        request.authMethod?.kind === "dev"
+          ? (request.query.detail ?? config.board.imageDetail)
+          : config.board.imageDetail;
       const bytes = Buffer.from(image, "base64");
 
       if (bytes.length > limits.maxBoardImageBytes) {

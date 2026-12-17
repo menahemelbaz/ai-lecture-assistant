@@ -17,6 +17,8 @@ type ExtensionMessageType =
   | "TRANSCRIPT_CHUNK"
   | "TRANSCRIPTION_ERROR"
   | "AUDIO_SILENCE"
+  | "BOARD_STATE"
+  | "BOARD_TEXT"
   | "GET_SESSION_TOKEN"
   | "SESSION_REJECTED"
   | "AUTH_SIGN_IN"
@@ -28,6 +30,7 @@ type ExtensionMessageType =
   | "RESUME_TAB_CAPTURE_INTERNAL"
   | "STOP_TAB_CAPTURE_INTERNAL"
   | "FLUSH_AUDIO_INTERNAL"
+  | "BOARD_STATE_INTERNAL"
   | "GENERATE_SUMMARY_INTERNAL"
   | "ACCOUNT_CHANGED_INTERNAL";
 
@@ -54,7 +57,7 @@ type ServerErrorKind =
   | "network"
   | "request_failed";
 
-type QuotaKind = "audio" | "ai_actions";
+type QuotaKind = "audio" | "ai_actions" | "board_frames";
 
 interface ServerFailure {
   ok: false;
@@ -74,6 +77,42 @@ type ServerResult<T> = { ok: true; data: T } | ServerFailure;
 /** Capture state is persisted to survive service worker restarts. */
 type CaptureMode = "tab";
 type CaptureStatus = "armed" | "recording" | "paused";
+
+/** A rectangle in CSS pixels, relative to the viewport. */
+interface ViewportRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Board capture: where the recorded video is on the page and how it plays.
+ * Sent by the content script; the offscreen document crops tab frames with it.
+ */
+interface BoardPageState {
+  /** The part of the video inside the viewport (CSS px). */
+  rect: ViewportRect;
+  /** Share of the video's area inside the viewport, 0..1. */
+  visibleFraction: number;
+  innerWidth: number;
+  innerHeight: number;
+  devicePixelRatio: number;
+  /** Video time in seconds. */
+  currentTime: number;
+  playbackRate: number;
+  paused: boolean;
+  visibilityState: DocumentVisibilityState;
+  /** The extension's own UI covers part of the video: frames must not be read. */
+  overlayIntersects: boolean;
+}
+
+/** The server's reading of one board frame (POST /v1/board). */
+interface BoardReading {
+  hasContent: boolean;
+  kind: "slide" | "whiteboard" | "tablet" | "other";
+  text: string;
+}
 
 /** Metadata identifying the lecture and its video source. */
 interface LectureContext {
@@ -127,6 +166,18 @@ interface ExtensionMessage {
    * when sound arrives again after that.
    */
   silent?: boolean;
+  /**
+   * BOARD_STATE (content -> background) and BOARD_STATE_INTERNAL (background
+   * -> offscreen, with lectureSessionId).
+   */
+  boardState?: BoardPageState;
+  /**
+   * START_TAB_CAPTURE_INTERNAL: also capture the tab's video for board
+   * capture.
+   */
+  boardCapture?: boolean;
+  /** BOARD_TEXT: video time (s) of the frame the text was read from. */
+  videoTime?: number;
   /** GENERATE_SUMMARY_INTERNAL only. */
   transcript?: string;
   /** SESSION_REJECTED: SHA-256 of the rejected token, never the token itself. */
@@ -154,6 +205,8 @@ interface RecordingResponse {
   error?: string;
   requiresSessionConfirmation?: boolean;
   active?: boolean;
+  /** START_RECORDING: board capture is on, so the page should report BOARD_STATE. */
+  boardCapture?: boolean;
 }
 
 /** Response returned after requesting a lecture summary. */

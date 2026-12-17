@@ -199,9 +199,58 @@ function getChatHistory(): ChatExchange[] {
   return chatHistory;
 }
 
-/** The background loads the persisted state once, before it handles any message. */
+const BOARD_CHUNK_PREFIX = "[Board ";
+
+/** "m:ss", or "h:mm:ss" from one hour on. */
+function formatVideoTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, "0");
+
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}` : `${minutes}:${secs}`;
+}
+
+/**
+ * Adds text read from the slide or board as its own chunk,
+ * "[Board mm:ss]\n<text>", with the same session check as audio.
+ */
+async function appendBoardText(
+  text: string,
+  videoTime: number,
+  lectureSessionId: string | undefined,
+): Promise<void> {
+  const trimmedText = text.trim();
+
+  if (!trimmedText) {
+    return;
+  }
+
+  await appendTranscript(
+    `${BOARD_CHUNK_PREFIX}${formatVideoTime(videoTime)}]\n${trimmedText}`,
+    lectureSessionId,
+  );
+}
+
+/**
+ * The background loads the persisted state once, before it handles any message.
+ * Board chunks stand on their own lines; spoken chunks are joined by spaces.
+ */
 function getFullTranscript(): string {
-  return transcriptChunks.join(" ").trim();
+  let transcript = "";
+
+  transcriptChunks.forEach((chunk, index) => {
+    const isBoard = chunk.startsWith(BOARD_CHUNK_PREFIX);
+    const afterBoard = index > 0 && transcriptChunks[index - 1].startsWith(BOARD_CHUNK_PREFIX);
+
+    if (index > 0) {
+      transcript += isBoard || afterBoard ? "\n\n" : " ";
+    }
+
+    transcript += chunk;
+  });
+
+  return transcript.trim();
 }
 
 function hasTranscript(): boolean {
@@ -294,6 +343,7 @@ export const TranscriptStore = {
   clearSession,
   startNewTranscriptSession,
   appendTranscript,
+  appendBoardText,
   appendChatExchange,
   getChatHistory,
   getFullTranscript,

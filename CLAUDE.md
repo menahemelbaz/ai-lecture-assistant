@@ -68,14 +68,18 @@ the user's own key. The server-based version (2.0.0) is released in step 5 of
   transcript storage, and recording control
 - `src/config/` — `serverClient.ts` is the REST client for the server, used by
   the background and the offscreen document; `server.ts` holds the server URL
-  and the Google OAuth client ID
+  and the Google OAuth client ID; `board.ts` is the board-capture switch
+  (off; dev override `boardCaptureDev` in `chrome.storage.local`)
 - `src/background/serverAuth.ts` — Google sign-in (launchWebAuthFlow) and the
   stored server session
 - `src/content/` — scripts injected into web pages
 - `offscreen.html` — offscreen document HTML entry point
 - `src/offscreen.ts` — offscreen document TypeScript entry point
 - `src/offscreen/` — offscreen-related modules, including audio capture,
-  transcription uploads, and the summary request
+  transcription uploads, the summary request, silence detection and board
+  capture (`boardWatcher.ts` decides which frames to send,
+  `boardUploader.ts` sends them); `src/content/boardState.ts` reports the
+  recorded video's position for it
 - `src/options/` — extension settings interface (Google account, daily usage,
   privacy consent)
 - `src/types.ts` — shared TypeScript types

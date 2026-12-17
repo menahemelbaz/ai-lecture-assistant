@@ -9,6 +9,7 @@ import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
 import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
+import { isBoardCaptureEnabled } from "./config/board.js";
 /**
  * Consent to sending lecture data through the extension's server. Written by
  * the options page (src/options/options.ts uses the same key).
@@ -96,6 +97,32 @@ async function updateSilenceNotice(silent, lectureSessionId) {
     catch {
         // The page may be reloading; the notice is only a hint.
     }
+}
+function isFiniteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value);
+}
+/** Accepts a page state only with the expected fields and finite numbers. */
+function isBoardPageState(value) {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const state = value;
+    const rect = state.rect;
+    return (!!rect &&
+        [rect.x, rect.y, rect.width, rect.height].every(isFiniteNumber) &&
+        [
+            state.visibleFraction,
+            state.innerWidth,
+            state.innerHeight,
+            state.devicePixelRatio,
+            state.currentTime,
+            state.playbackRate,
+        ].every(isFiniteNumber) &&
+        state.innerWidth > 0 &&
+        state.innerHeight > 0 &&
+        typeof state.paused === "boolean" &&
+        typeof state.overlayIntersects === "boolean" &&
+        typeof state.visibilityState === "string");
 }
 /** Ends capture, deletes the lecture data and removes the UI from the tab. */
 async function stopCaptureInTab(tabId) {
@@ -335,13 +362,35 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 };
             }
             await CaptureErrorState.clearShownError();
-            return await RecordingController.resumeRecordingForTab(tabId, lectureContext, {
+            const response = await RecordingController.resumeRecordingForTab(tabId, lectureContext, {
                 confirmNewSession: msg.confirmNewSession === true,
                 resumeOnly: msg.resumeOnly === true,
                 videoStartedAt: typeof msg.videoStartedAt === "number" && Number.isFinite(msg.videoStartedAt)
                     ? msg.videoStartedAt
                     : Date.now(),
             });
+            // Tells the page to report the video's state for board capture.
+            if (response.ok && !response.requiresSessionConfirmation) {
+                response.boardCapture = await isBoardCaptureEnabled();
+            }
+            return response;
+        }
+        // Board capture: the recorded video's position and playback, from the
+        // top frame of the tab that owns the current lecture session.
+        if (msg && msg.type === "BOARD_STATE") {
+            const tabId = sender.tab?.id;
+            const lectureSessionId = TranscriptStore.getCurrentSessionId();
+            if (tabId === undefined ||
+                sender.frameId !== 0 ||
+                tabId !== TranscriptStore.getActiveTabId() ||
+                lectureSessionId === null ||
+                !isBoardPageState(msg.boardState) ||
+                !(await RecordingController.isActiveRecordingTab(tabId)) ||
+                !(await isBoardCaptureEnabled())) {
+                return { ok: false, error: "Not accepted" };
+            }
+            await TabCaptureController.forwardBoardState(msg.boardState, lectureSessionId);
+            return { ok: true };
         }
         if (msg && msg.type === "STOP_RECORDING") {
             return await RecordingController.pauseRecording();
@@ -355,6 +404,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             }
             await CaptureErrorState.clearShownError();
             await TranscriptStore.appendTranscript(msg.text ?? "", msg.lectureSessionId);
+            return { ok: true };
+        }
+        // Text read from the slide or board, tagged with its lecture session;
+        // appendBoardText rejects it if that session is over. Board results
+        // never change the capture error state.
+        if (msg && msg.type === "BOARD_TEXT") {
+            if (!isFromOffscreenDocument(sender)) {
+                return { ok: false, error: "Not allowed" };
+            }
+            if (typeof msg.text === "string" && isFiniteNumber(msg.videoTime)) {
+                await TranscriptStore.appendBoardText(msg.text, msg.videoTime, msg.lectureSessionId);
+            }
             return { ok: true };
         }
         if (msg && msg.type === "TRANSCRIPTION_ERROR") {

@@ -124,7 +124,8 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed Dec 12, 2026 |
 | 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | part A done; part B done (account deletion button, rate_limited handling, policy link, 2.0.0); store submission next |
 | 2.1.0 A | Board capture phase A: `POST /v1/board`, `board_frames` quota (migration 004), `scripts/board-test.mjs` feasibility test (server only) | code done Dec 16, 2026 (branch `board-a-feasibility`); real-screenshot test Dec 17, 2026: 13/13 ok, prompt fixed (see the phase A section) |
-| later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture phase B (extension) | — |
+| 2.1.0 B | Board capture phase B (extension): B1 silence detection (skip silent audio, "no sound" notice); B2 board frames from tabCapture into the transcript behind an internal switch; B3 consent, options, `PRIVACY.md`, store disclosure, version bump | B1 done (branch `board-b1-silence`); B2 code done Dec 2026 (branch `board-b2-capture`), off for users, manual test by the owner next; B3 not started |
+| later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test | — |
 
 ### Step 1b checklist (first real run)
 
@@ -429,8 +430,9 @@ rate-limited like every `/v1` route.
   mimeType, not base64), 400 `unsupported_image` (bytes ≠ declared type), 413
   `too_large` (image or previousText over the limit); quota, rate and
   upstream errors as elsewhere.
-- Optional `?detail=low|high|auto` overrides `BOARD_IMAGE_DETAIL` (for the
-  test script).
+- Optional `?detail=low|high|auto` overrides `BOARD_IMAGE_DETAIL` for the dev
+  token only (the test script); every other request uses the config value
+  (since phase B2).
 - Model: the chat model with image input (`ChatMessage.content` now also
   accepts content parts: text + `image_url` with a data: URL and `detail`;
   text features unchanged). JSON mode, `prompt_cache_key` per user +
@@ -523,12 +525,65 @@ Not yet re-run on the same screenshots after the fix (owner).
 
 **For phase B (extension):**
 
-- Restrict or remove the client `?detail` override (it exists only for the
-  test script).
-- Decide the frame resolution and JPEG quality; the frame must stay under
-  600 KB (the test used 1280 px, q80).
-- Update `PRIVACY.md` (board frames sent to the server and OpenAI, not
-  stored).
+- [x] Restrict the client `?detail` override: dev token only (B2).
+- [x] Frame resolution and JPEG quality (B2): width ≤ 1920 px (never
+  upscaled), q0.8; over 600 KB → q0.6, then 1280 px.
+- [ ] Update `PRIVACY.md` (board frames sent to the server and OpenAI, not
+  stored) — B3.
+
+## 2.1.0 board capture — Phase B2 (extension)
+
+Off for users: `BOARD_CAPTURE_ENABLED = false` in `src/config/board.ts`. Dev
+override: `chrome.storage.local.set({ boardCaptureDev: true })` in the service
+worker console (read when capture is armed). No consent / options UI /
+`PRIVACY.md` / version bump yet (B3).
+
+**Decision:** frames come only from tabCapture (the capture already used for
+audio), on every site. The `<video>` element is never drawn (often
+cross-origin). Only the video's rectangle, cropped locally, is sent.
+
+**Flow:**
+
+- Offscreen: one `getUserMedia` call for audio + tab video (max 3840×2160,
+  ≤ 2 fps). If it fails, audio alone exactly as before; board capture is off
+  for that capture. The actual track size is logged with `console.info`.
+- Content (`src/content/boardState.ts`, top frame): while the recorded video
+  is tracked, every 2.5 s while playing and at once on play / pause / seek /
+  rate change / fullscreen / visibility (scroll and resize after 250 ms)
+  sends `BOARD_STATE`: the picture's rectangle inside the viewport (CSS px,
+  letterbox bars removed), viewport size, devicePixelRatio, currentTime,
+  playbackRate, paused, visibility and whether the extension's own UI
+  covers the video.
+- Background: accepts `BOARD_STATE` only from the top frame of the active
+  capture tab of the current session, and forwards it to the offscreen
+  document with the session id (`BOARD_STATE_INTERNAL`).
+- Offscreen watcher (`src/offscreen/boardWatcher.ts`): every 2.5 s, if the
+  state is < 6 s old, playing, visible, ≥ 50 % of the video in view and not
+  covered by our UI: crop, 64×36 grayscale thumbnail, mean absolute
+  difference vs the previous and the pending thumbnail. Stable 4 s → keep
+  one JPEG crop ("pending"). Send rules: big change (≥ 0.08) → the pending
+  frame (may skip the 20 s gap, max 3 per 60 s); gradual writing (≥ 0.03 vs
+  the last sent, ≥ 60 s since it); on pause and before ask / summary / quiz;
+  the first stable picture of a session at once; min 20 s between sends;
+  after 5 readings in a row without content, 3 min between sends until one
+  has content; a frame almost identical to the last sent is not sent.
+- Uploader (`src/offscreen/boardUploader.ts`): one request at a time, only
+  the newest frame waits; `previousText` = last ≤ 4000 chars of board text
+  added this session. New text (deduped: normalized text already added, or
+  only `[unclear…]` markers, is skipped) goes to the background as
+  `BOARD_TEXT`, which appends `[Board m:ss]\n<text>` (h:mm:ss from one hour)
+  with the session check. Board chunks stand on their own lines in the
+  transcript. `quota_exceeded` / `free_tier_paused` stop board frames until
+  `resetsAt`; other errors drop the frame. No banner, no retry, audio
+  unaffected.
+- Flush: `FLUSH_AUDIO_INTERNAL` runs the audio flush and the board flush in
+  parallel, inside the existing 5 s background bound.
+- Server: the summary, ask and quiz prompts explain the `[Board mm:ss]`
+  lines.
+
+**Open (owner's manual test):** real track sizes (window / fullscreen,
+HiDPI), whether the thresholds fit real slides and whiteboards, frames per
+lecture hour and their cost.
 
 ## Things the owner does (outside the code)
 
@@ -547,7 +602,7 @@ Not yet re-run on the same screenshots after the fix (owner).
 ## Related
 
 - `server/README.md`: running the server, API reference, error kinds.
-- Board capture (phase A server code done, see "2.1.0 board capture — Phase A"; phase B in the extension): frames from the existing tabCapture
+- Board capture (phase A server code done, see "2.1.0 board capture — Phase A"; phase B2 extension code done, see "Phase B2"): frames from the existing tabCapture
   stream, change detection, ≤ 1 frame/minute, sent via the server to
   `gpt-6-luna` (accepts images), appended to the transcript as
   `[Board 12:30] ...`; counts toward the quota; must be disclosed in the

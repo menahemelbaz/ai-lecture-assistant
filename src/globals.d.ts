@@ -67,6 +67,12 @@ interface Window {
     stopRecordingOnPause(video: HTMLVideoElement): void;
   };
 
+  /** Board capture: reports the recorded video's position and playback. */
+  BoardState: {
+    track(video: HTMLVideoElement): void;
+    stop(): void;
+  };
+
   ContentUI: {
     showExtensionButtons(): void;
     hideExtensionButtons(): void;
@@ -85,3 +91,4 @@ declare var Buttons: Window["Buttons"];
 declare var Controller: Window["Controller"];
 declare var Manager: Window["Manager"];
 declare var ContentUI: Window["ContentUI"];
+declare var BoardState: Window["BoardState"];

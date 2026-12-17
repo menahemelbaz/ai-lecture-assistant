@@ -46,6 +46,7 @@
         "dist/content/icons.js",
         "dist/content/buttons.js",
         "dist/content/controller.js",
+        "dist/content/boardState.js",
         "dist/content/manager.js",
         "dist/content/main.js"
       ],
