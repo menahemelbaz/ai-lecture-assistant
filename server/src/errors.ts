@@ -13,12 +13,15 @@ export type ApiErrorKind =
     | "invalid_request"
     | "too_large"
     | "unsupported_audio"
+    // POST /v1/board: the image bytes are not the declared JPEG / PNG / WebP (400).
+    | "unsupported_image"
     | "service_busy"
     | "timeout"
     | "upstream_failed"
     | "not_found"
     | "internal"
-    // Daily quota used up (429). Body adds `quota` and `resetsAt`.
+    // Daily quota used up (429). Body adds `quota` ("audio" | "ai_actions" |
+    // "board_frames") and `resetsAt`.
     | "quota_exceeded"
     // Monthly free-tier budget spent (429). Body adds `resetsAt`.
     | "free_tier_paused"

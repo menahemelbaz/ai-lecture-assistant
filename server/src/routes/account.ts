@@ -4,7 +4,7 @@
 //   monthly total (monthly_spend) is an aggregate of all users and stays.
 //
 //   So that deleting and signing in again does not reset the daily quota,
-//   today's audio seconds and AI actions are kept until the Israel day ends,
+//   today's audio seconds, AI actions and board frames are kept until the Israel day ends,
 //   keyed only by the SHA-256 of the Google account subject, and given back
 //   when the same Google account signs in again that day (see
 //   restoreDeletedUsage in routes/auth.ts).

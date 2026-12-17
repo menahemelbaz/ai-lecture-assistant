@@ -15,9 +15,20 @@ export type AiResult<T> =
     | { ok: true; data: T }
     | { ok: false; errorKind: AiErrorKind; error: string };
 
+// OpenAI's image `detail`: "low" is a fixed small token cost per image, "high"
+// reads fine print (more tokens), "auto" lets the model choose.
+export type ImageDetail = "low" | "high" | "auto";
+
+// One part of a multi-part message, in OpenAI's Chat Completions format.
+// Images are sent inline as a data: URL, never as a link the model fetches.
+export type ChatContentPart =
+    | { type: "text"; text: string }
+    | { type: "image_url"; image_url: { url: string; detail: ImageDetail } };
+
 export interface ChatMessage {
     role: "system" | "user" | "assistant";
-    content: string;
+    // A plain string (every text feature) or parts (text + image, board capture).
+    content: string | ChatContentPart[];
 }
 
 export interface ChatRequest {

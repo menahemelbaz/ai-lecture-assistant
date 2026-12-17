@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
-import { AUTH, devUserId, makeApp, makeFakeAi, makeWav, TEST_ENV } from "./helpers.js";
+import { AUTH, devUserId, makeApp, makeFakeAi, makeWav, TEST_ENV, textOf } from "./helpers.js";
 
 async function newQuizSet(store: MemoryUsageStore): Promise<string> {
     const now = new Date();
@@ -68,7 +68,7 @@ test("ask returns the model answer with server-chosen settings", async () => {
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.json(), { ok: true, answer: "תשובה" });
     assert.equal(ai.chatCalls[0].reasoningEffort, "low");
-    assert.match(ai.chatCalls[0].messages[1].content, /<<<TRANSCRIPT>>>/);
+    assert.match(textOf(ai.chatCalls[0].messages[1]), /<<<TRANSCRIPT>>>/);
 });
 
 test("a transcript over the limit is rejected before calling OpenAI", async () => {
@@ -188,7 +188,7 @@ test("quiz question puts the transcript before the changing parts", async () => 
     assert.equal(res.statusCode, 200);
     assert.equal(res.json().options.length, 4);
 
-    const prompt = ai.chatCalls[0].messages[1].content;
+    const prompt = textOf(ai.chatCalls[0].messages[1]);
     assert.ok(prompt.startsWith("Lecture transcript:"));
     assert.ok(prompt.indexOf(LECTURE) < prompt.indexOf("Topic to quiz on"));
     assert.ok(prompt.includes("- שאלה קודמת"));

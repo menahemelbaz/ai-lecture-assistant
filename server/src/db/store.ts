@@ -13,7 +13,7 @@ export function googleSubHash(googleSub: string): Buffer {
     return createHash("sha256").update(googleSub).digest();
 }
 
-export type UsageCounter = "audio_seconds" | "ai_actions";
+export type UsageCounter = "audio_seconds" | "ai_actions" | "board_frames";
 
 export interface StoredUser {
     id: string;
@@ -23,6 +23,7 @@ export interface StoredUser {
 export interface DailyUsage {
     audioSeconds: number;
     aiActions: number;
+    boardFrames: number;
 }
 
 export type QuizQuestionSlot =
@@ -49,7 +50,7 @@ export interface UsageStore {
     deleteSession(tokenHash: Buffer): Promise<void>;
 
     // Deletes the user; sessions, daily usage and quiz sets go with it
-    // (ON DELETE CASCADE). Today's audio seconds and AI actions are kept under
+    // (ON DELETE CASCADE). Today's audio seconds, AI actions and board frames are kept under
     // googleSubHash(google_sub) for `day`, so signing in again the same day
     // does not reset the quota. Rows of days before `day` are removed. Returns
     // false if the user no longer exists.

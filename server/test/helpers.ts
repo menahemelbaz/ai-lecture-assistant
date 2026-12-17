@@ -1,6 +1,7 @@
 import type {
     AiProviders,
     AiResult,
+    ChatMessage,
     ChatRequest,
     ChatUsage,
 } from "../src/ai.js";
@@ -34,6 +35,15 @@ export function makeWav(seconds: number, sampleRate = 16000): Buffer {
     buffer.writeUInt32LE(dataBytes, 40);
 
     return buffer;
+}
+
+// The text of a message: its string content, or its text parts joined.
+export function textOf(message: ChatMessage): string {
+    return typeof message.content === "string"
+        ? message.content
+        : message.content
+              .map((part) => (part.type === "text" ? part.text : ""))
+              .join("\n");
 }
 
 export interface FakeAi extends AiProviders {

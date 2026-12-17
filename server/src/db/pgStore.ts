@@ -16,6 +16,7 @@ import {
 const COUNTER_COLUMN: Record<UsageCounter, string> = {
     audio_seconds: "audio_seconds",
     ai_actions: "ai_actions",
+    board_frames: "board_frames",
 };
 
 export class PgUsageStore implements UsageStore {
@@ -85,23 +86,38 @@ export class PgUsageStore implements UsageStore {
                 return false;
             }
 
-            const usage = await client.query<{ audio_seconds: string; ai_actions: number }>(
-                `SELECT audio_seconds, ai_actions FROM daily_usage
+            const usage = await client.query<{
+                audio_seconds: string;
+                ai_actions: number;
+                board_frames: number;
+            }>(
+                `SELECT audio_seconds, ai_actions, board_frames FROM daily_usage
                  WHERE user_id = $1 AND day = $2 FOR UPDATE`,
                 [userId, day]
             );
             const today = usage.rows[0];
 
-            if (today && (Number(today.audio_seconds) > 0 || today.ai_actions > 0)) {
+            if (
+                today &&
+                (Number(today.audio_seconds) > 0 || today.ai_actions > 0 || today.board_frames > 0)
+            ) {
                 // A second deletion the same day: the new account's usage
                 // already includes what was restored from the first one.
                 await client.query(
-                    `INSERT INTO deleted_account_usage (google_sub_hash, day, audio_seconds, ai_actions)
-                     VALUES ($1, $2, $3, $4)
+                    `INSERT INTO deleted_account_usage
+                        (google_sub_hash, day, audio_seconds, ai_actions, board_frames)
+                     VALUES ($1, $2, $3, $4, $5)
                      ON CONFLICT (google_sub_hash, day) DO UPDATE SET
                         audio_seconds = GREATEST(deleted_account_usage.audio_seconds, EXCLUDED.audio_seconds),
-                        ai_actions = GREATEST(deleted_account_usage.ai_actions, EXCLUDED.ai_actions)`,
-                    [googleSubHash(user.rows[0].google_sub), day, today.audio_seconds, today.ai_actions]
+                        ai_actions = GREATEST(deleted_account_usage.ai_actions, EXCLUDED.ai_actions),
+                        board_frames = GREATEST(deleted_account_usage.board_frames, EXCLUDED.board_frames)`,
+                    [
+                        googleSubHash(user.rows[0].google_sub),
+                        day,
+                        today.audio_seconds,
+                        today.ai_actions,
+                        today.board_frames,
+                    ]
                 );
             }
 
@@ -124,13 +140,14 @@ export class PgUsageStore implements UsageStore {
                 DELETE FROM deleted_account_usage WHERE day < $3::date
              ), kept AS (
                 DELETE FROM deleted_account_usage WHERE google_sub_hash = $2 AND day = $3::date
-                RETURNING audio_seconds, ai_actions
+                RETURNING audio_seconds, ai_actions, board_frames
              )
-             INSERT INTO daily_usage (user_id, day, audio_seconds, ai_actions)
-             SELECT $1::uuid, $3::date, audio_seconds, ai_actions FROM kept
+             INSERT INTO daily_usage (user_id, day, audio_seconds, ai_actions, board_frames)
+             SELECT $1::uuid, $3::date, audio_seconds, ai_actions, board_frames FROM kept
              ON CONFLICT (user_id, day) DO UPDATE SET
                 audio_seconds = daily_usage.audio_seconds + EXCLUDED.audio_seconds,
-                ai_actions = daily_usage.ai_actions + EXCLUDED.ai_actions`,
+                ai_actions = daily_usage.ai_actions + EXCLUDED.ai_actions,
+                board_frames = daily_usage.board_frames + EXCLUDED.board_frames`,
             [userId, googleSubHash(googleSub), day]
         );
     }
@@ -171,14 +188,20 @@ export class PgUsageStore implements UsageStore {
     }
 
     async getDailyUsage(userId: string, day: string): Promise<DailyUsage> {
-        const { rows } = await this.pool.query<{ audio_seconds: string; ai_actions: number }>(
-            "SELECT audio_seconds, ai_actions FROM daily_usage WHERE user_id = $1 AND day = $2",
+        const { rows } = await this.pool.query<{
+            audio_seconds: string;
+            ai_actions: number;
+            board_frames: number;
+        }>(
+            `SELECT audio_seconds, ai_actions, board_frames FROM daily_usage
+             WHERE user_id = $1 AND day = $2`,
             [userId, day]
         );
 
         return {
             audioSeconds: rows[0] ? Number(rows[0].audio_seconds) : 0,
             aiActions: rows[0]?.ai_actions ?? 0,
+            boardFrames: rows[0]?.board_frames ?? 0,
         };
     }
 
