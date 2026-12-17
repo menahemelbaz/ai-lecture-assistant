@@ -30,10 +30,12 @@ type ExtensionMessageType =
   | "GENERATE_SUMMARY_INTERNAL"
   | "ACCOUNT_CHANGED_INTERNAL";
 
-// Why a request to the server failed. Most kinds are the server's own
-// (server/src/errors.ts). Local kinds: not_signed_in (no session, or HTTP
-// 401), network (unreachable, or no answer in time) and request_failed (any
-// response the extension does not recognize).
+/**
+ * Why a request to the server failed. Most kinds are the server's own
+ * (server/src/errors.ts). Local kinds: not_signed_in (no session, or HTTP
+ * 401), network (unreachable, or no answer in time) and request_failed (any
+ * response the extension does not recognize).
+ */
 type ServerErrorKind =
   | "invalid_request"
   | "too_large"
@@ -57,22 +59,22 @@ interface ServerFailure {
   ok: false;
   errorKind: ServerErrorKind;
   error: string;
-  // quota_exceeded and free_tier_paused: when it ends (ISO date).
+  /** quota_exceeded and free_tier_paused: when it ends (ISO date). */
   resetsAt?: string;
   quota?: QuotaKind;
-  // quiz_set_invalid: not_found, expired or exhausted.
+  /** quiz_set_invalid: not_found, expired or exhausted. */
   reason?: string;
-  // rate_limited: how long to wait before the next request, if the server said.
+  /** rate_limited: how long to wait before the next request, if the server said. */
   retryAfterSeconds?: number;
 }
 
 type ServerResult<T> = { ok: true; data: T } | ServerFailure;
 
-// Capture state is persisted to survive service worker restarts.
+/** Capture state is persisted to survive service worker restarts. */
 type CaptureMode = "tab";
 type CaptureStatus = "armed" | "recording" | "paused";
 
-// Metadata identifying the lecture and its video source.
+/** Metadata identifying the lecture and its video source. */
 interface LectureContext {
   pageUrl: string;
   pageTitle: string;
@@ -80,7 +82,7 @@ interface LectureContext {
   videoDuration: number | null;
 }
 
-// Represents an active lecture recording session.
+/** Represents an active lecture recording session. */
 interface LectureSession {
   id: string;
   tabId: number;
@@ -88,20 +90,20 @@ interface LectureSession {
   startedAt: number;
 }
 
-// Represents a completed question-and-answer exchange in the lecture chat.
+/** Represents a completed question-and-answer exchange in the lecture chat. */
 interface ChatExchange {
   question: string;
   answer: string;
 }
 
-// Represents one possible answer in a quiz question.
+/** Represents one possible answer in a quiz question. */
 interface QuizOption {
   text: string;
   isCorrect: boolean;
   explanation: string;
 }
 
-// Message payload shared between extension contexts.
+/** Message payload shared between extension contexts. */
 interface ExtensionMessage {
   type: ExtensionMessageType;
   target?: "offscreen";
@@ -109,33 +111,37 @@ interface ExtensionMessage {
   question?: string;
   answer?: string;
   topic?: string;
-  // Questions already shown in the current practice set, to avoid repeats.
+  /** Questions already shown in the current practice set, to avoid repeats. */
   previousQuestions?: string[];
-  // The server's id for a practice set; sent with every question request.
+  /** The server's id for a practice set; sent with every question request. */
   quizSetId?: string;
   text?: string;
-  // The lecture session an audio chunk or its transcript belongs to.
+  /** The lecture session an audio chunk or its transcript belongs to. */
   lectureSessionId?: string;
   errorKind?: ServerErrorKind;
   resetsAt?: string;
   quota?: QuotaKind;
-  // GENERATE_SUMMARY_INTERNAL only.
+  /** GENERATE_SUMMARY_INTERNAL only. */
   transcript?: string;
-  // SESSION_REJECTED: SHA-256 of the rejected token, never the token itself.
+  /** SESSION_REJECTED: SHA-256 of the rejected token, never the token itself. */
   tokenFingerprint?: string;
   lectureContext?: LectureContext;
   confirmNewSession?: boolean;
-  // START_RECORDING: continue only if this is the recorded lecture, never
-  // start a new session (sent for playback the user did not start).
+  /**
+   * START_RECORDING: continue only if this is the recorded lecture, never
+   * start a new session (sent for playback the user did not start).
+   */
   resumeOnly?: boolean;
-  // START_RECORDING: when this video started playing (ms since the epoch).
+  /** START_RECORDING: when this video started playing (ms since the epoch). */
   videoStartedAt?: number;
-  // PAUSE_TAB_CAPTURE_INTERNAL: drop buffered audio from this time on and keep
-  // the rest for when the same lecture continues.
+  /**
+   * PAUSE_TAB_CAPTURE_INTERNAL: drop buffered audio from this time on and keep
+   * the rest for when the same lecture continues.
+   */
   discardAudioSince?: number;
 }
 
-// Response returned by recording lifecycle operations.
+/** Response returned by recording lifecycle operations. */
 interface RecordingResponse {
   ok: boolean;
   info?: string;
@@ -144,7 +150,7 @@ interface RecordingResponse {
   active?: boolean;
 }
 
-// Response returned after requesting a lecture summary.
+/** Response returned after requesting a lecture summary. */
 interface SummaryResponse {
   ok: boolean;
   info?: string;
@@ -153,26 +159,30 @@ interface SummaryResponse {
   html?: string;
 }
 
-// Response returned by internal offscreen capture operations.
+/** Response returned by internal offscreen capture operations. */
 interface InternalCaptureResponse {
   ok: boolean;
   error?: string;
 }
 
-// Response carrying the server session token to the offscreen document, which
-// has no storage access. Never sent to any other context.
+/**
+ * Response carrying the server session token to the offscreen document, which
+ * has no storage access. Never sent to any other context.
+ */
 interface SessionTokenResponse {
   ok: boolean;
   sessionToken?: string | null;
   error?: string;
 }
 
-// Why a sign-in or account request to the server failed.
-// cancelled: the user closed the Google window; network: no answer from Google
-// or the server; google_error: Google returned an error instead of a token;
-// invalid_google_token: the server rejected the Google token; server_busy:
-// the server is temporarily unavailable; server_error: any other server
-// failure; not_allowed: the message did not come from the options page.
+/**
+ * Why a sign-in or account request to the server failed.
+ * cancelled: the user closed the Google window; network: no answer from Google
+ * or the server; google_error: Google returned an error instead of a token;
+ * invalid_google_token: the server rejected the Google token; server_busy:
+ * the server is temporarily unavailable; server_error: any other server
+ * failure; not_allowed: the message did not come from the options page.
+ */
 type AuthErrorKind =
   | "cancelled"
   | "network"
@@ -182,7 +192,7 @@ type AuthErrorKind =
   | "server_error"
   | "not_allowed";
 
-// Today's usage and limits as returned by the server's GET /v1/usage.
+/** Today's usage and limits as returned by the server's GET /v1/usage. */
 interface ServerUsage {
   plan: string;
   day: string;
@@ -193,21 +203,23 @@ interface ServerUsage {
   freeTierResetsAt?: string;
 }
 
-// Response to AUTH_SIGN_IN, AUTH_SIGN_OUT, AUTH_STATUS and AUTH_DELETE_ACCOUNT
-// (options page only).
-// The session token itself never leaves the background.
+/**
+ * Response to AUTH_SIGN_IN, AUTH_SIGN_OUT, AUTH_STATUS and AUTH_DELETE_ACCOUNT
+ * (options page only).
+ * The session token itself never leaves the background.
+ */
 interface AuthResponse {
   ok: boolean;
   signedIn?: boolean;
   email?: string;
-  // AUTH_STATUS when signed in; absent if the usage request failed.
+  /** AUTH_STATUS when signed in; absent if the usage request failed. */
   usage?: ServerUsage;
   usageError?: string;
   errorKind?: AuthErrorKind;
   error?: string;
 }
 
-// Response returned after asking a question about the lecture.
+/** Response returned after asking a question about the lecture. */
 interface AskLectureResponse {
   ok: boolean;
   answer?: string;
@@ -215,14 +227,14 @@ interface AskLectureResponse {
   error?: string;
 }
 
-// Response containing the saved chat history for the active session.
+/** Response containing the saved chat history for the active session. */
 interface ChatHistoryResponse {
   ok: boolean;
   history?: ChatExchange[];
   error?: string;
 }
 
-// Response containing practice topics derived from the lecture.
+/** Response containing practice topics derived from the lecture. */
 interface QuizTopicsResponse {
   ok: boolean;
   enoughContent?: boolean;
@@ -232,7 +244,7 @@ interface QuizTopicsResponse {
   error?: string;
 }
 
-// Response containing a generated quiz question and its answer options.
+/** Response containing a generated quiz question and its answer options. */
 interface QuizQuestionResponse {
   ok: boolean;
   enoughContent?: boolean;
@@ -242,7 +254,7 @@ interface QuizQuestionResponse {
   error?: string;
 }
 
-// Persisted snapshot of the current tab-capture state.
+/** Persisted snapshot of the current tab-capture state. */
 interface CaptureRecord {
   mode: CaptureMode;
   status: CaptureStatus;

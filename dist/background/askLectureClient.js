@@ -2,8 +2,10 @@ import { getServerLimits } from "../config/serverClient.js";
 import { describeFailure } from "./errorMessages.js";
 import { ServerApi } from "./serverApi.js";
 import { keepRecentTranscript } from "./transcriptLimit.js";
-// Checked before any audio is flushed or request is sent. Returns the error
-// response for a question over the server's limit, otherwise null.
+/**
+ * Checked before any audio is flushed or request is sent. Returns the error
+ * response for a question over the server's limit, otherwise null.
+ */
 async function checkQuestion(question) {
     const { maxQuestionChars } = await getServerLimits();
     if (question.length <= maxQuestionChars) {

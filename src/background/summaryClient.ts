@@ -4,15 +4,15 @@ import { buildSummaryHtml } from "./summaryHtml.js";
 import { TabCaptureController } from "./tabCaptureController.js";
 import { keepRecentTranscript } from "./transcriptLimit.js";
 
-// Requests the lecture summary (Markdown) and returns it as a printable HTML
-// document. The request itself runs in the offscreen document. Printing
-// happens in the content script, the only context with a usable print dialog.
-async function generateSummaryHtml(
-  fullTranscript: string
-): Promise<SummaryResponse> {
+/**
+ * Requests the lecture summary (Markdown) and returns it as a printable HTML
+ * document. The request itself runs in the offscreen document. Printing
+ * happens in the content script, the only context with a usable print dialog.
+ */
+async function generateSummaryHtml(fullTranscript: string): Promise<SummaryResponse> {
   const { maxTranscriptChars } = await getServerLimits();
   const result = await TabCaptureController.requestSummary(
-    keepRecentTranscript(fullTranscript, maxTranscriptChars)
+    keepRecentTranscript(fullTranscript, maxTranscriptChars),
   );
 
   if (result === null) {

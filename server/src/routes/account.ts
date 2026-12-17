@@ -19,19 +19,19 @@ import { israelDay } from "../time.js";
 import { userOf, type RouteDeps } from "./types.js";
 
 export async function accountRoutes(
-    app: FastifyInstance,
-    { store, quota }: RouteDeps
+  app: FastifyInstance,
+  { store, quota }: RouteDeps,
 ): Promise<void> {
-    app.delete("/v1/account", { bodyLimit: 1024 }, async (request, reply) => {
-        const user = userOf(request);
+  app.delete("/v1/account", { bodyLimit: 1024 }, async (request, reply) => {
+    const user = userOf(request);
 
-        if (request.authMethod?.kind !== "session") {
-            return sendError(reply, 400, "invalid_request", "The dev account cannot be deleted.");
-        }
+    if (request.authMethod?.kind !== "session") {
+      return sendError(reply, 400, "invalid_request", "The dev account cannot be deleted.");
+    }
 
-        await store.deleteUser(user.id, israelDay(quota.now()));
-        request.log.info({ userId: user.id }, "account_deleted");
+    await store.deleteUser(user.id, israelDay(quota.now()));
+    request.log.info({ userId: user.id }, "account_deleted");
 
-        return { ok: true };
-    });
+    return { ok: true };
+  });
 }

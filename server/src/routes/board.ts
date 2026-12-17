@@ -36,208 +36,201 @@ export type BoardKind = (typeof BOARD_KINDS)[number];
 const IMAGE_DETAILS = ["low", "high", "auto"] as const;
 
 interface BoardBody {
-    image: string;
-    mimeType: BoardImageType;
-    previousText?: string;
+  image: string;
+  mimeType: BoardImageType;
+  previousText?: string;
 }
 
 export interface BoardResult {
-    hasContent: boolean;
-    kind: BoardKind;
-    text: string;
+  hasContent: boolean;
+  kind: BoardKind;
+  text: string;
 }
 
-// Checks and normalizes the model's JSON. null = malformed.
-// An unknown kind becomes "other"; "has content" with an empty text is no
-// content, and no content always has an empty text.
+/**
+ * Checks and normalizes the model's JSON. null = malformed.
+ * An unknown kind becomes "other"; "has content" with an empty text is no
+ * content, and no content always has an empty text.
+ */
 export function parseBoardResult(raw: string): BoardResult | null {
-    let parsed: unknown;
+  let parsed: unknown;
 
-    try {
-        parsed = JSON.parse(raw);
-    } catch {
-        return null;
-    }
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
 
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return null;
-    }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
 
-    const candidate = parsed as { hasContent?: unknown; kind?: unknown; text?: unknown };
+  const candidate = parsed as { hasContent?: unknown; kind?: unknown; text?: unknown };
 
-    if (typeof candidate.hasContent !== "boolean") {
-        return null;
-    }
+  if (typeof candidate.hasContent !== "boolean") {
+    return null;
+  }
 
-    if (candidate.text !== undefined && typeof candidate.text !== "string") {
-        return null;
-    }
+  if (candidate.text !== undefined && typeof candidate.text !== "string") {
+    return null;
+  }
 
-    const kind = (BOARD_KINDS as readonly unknown[]).includes(candidate.kind)
-        ? (candidate.kind as BoardKind)
-        : "other";
-    const text = typeof candidate.text === "string" ? candidate.text.trim() : "";
+  const kind = (BOARD_KINDS as readonly unknown[]).includes(candidate.kind)
+    ? (candidate.kind as BoardKind)
+    : "other";
+  const text = typeof candidate.text === "string" ? candidate.text.trim() : "";
 
-    if (candidate.hasContent && !text) {
-        return { hasContent: false, kind, text: "" };
-    }
+  if (candidate.hasContent && !text) {
+    return { hasContent: false, kind, text: "" };
+  }
 
-    return { hasContent: candidate.hasContent, kind, text: candidate.hasContent ? text : "" };
+  return { hasContent: candidate.hasContent, kind, text: candidate.hasContent ? text : "" };
 }
 
 export async function boardRoutes(
-    app: FastifyInstance,
-    { config, ai, quota }: RouteDeps
+  app: FastifyInstance,
+  { config, ai, quota }: RouteDeps,
 ): Promise<void> {
-    const { limits } = config;
-    const maxImageChars = base64Length(limits.maxBoardImageBytes);
+  const { limits } = config;
+  const maxImageChars = base64Length(limits.maxBoardImageBytes);
 
-    app.post<{ Body: BoardBody; Querystring: { detail?: ImageDetail } }>(
-        "/v1/board",
-        {
-            // Base64 image + previousText (up to 4 UTF-8 bytes per character,
-            // 6 if JSON-escaped) + JSON framing.
-            bodyLimit: maxImageChars + limits.maxBoardPreviousTextChars * 6 + 4096,
-            schema: {
-                querystring: {
-                    type: "object",
-                    additionalProperties: false,
-                    properties: {
-                        detail: { type: "string", enum: [...IMAGE_DETAILS] },
-                    },
-                },
-                body: {
-                    type: "object",
-                    required: ["image", "mimeType"],
-                    additionalProperties: false,
-                    properties: {
-                        image: {
-                            type: "string",
-                            minLength: 4,
-                            // Over the limit: 413 too_large (see app.ts).
-                            maxLength: maxImageChars,
-                            // Plain base64, no data: prefix, no whitespace.
-                            pattern: "^[A-Za-z0-9+/]+={0,2}$",
-                        },
-                        mimeType: { type: "string", enum: [...BOARD_IMAGE_TYPES] },
-                        previousText: {
-                            type: "string",
-                            maxLength: limits.maxBoardPreviousTextChars,
-                        },
-                    },
-                },
-            },
+  app.post<{ Body: BoardBody; Querystring: { detail?: ImageDetail } }>(
+    "/v1/board",
+    {
+      // Base64 image + previousText (up to 4 UTF-8 bytes per character,
+      // 6 if JSON-escaped) + JSON framing.
+      bodyLimit: maxImageChars + limits.maxBoardPreviousTextChars * 6 + 4096,
+      schema: {
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            detail: { type: "string", enum: [...IMAGE_DETAILS] },
+          },
         },
-        async (request, reply) => {
-            const { image, mimeType } = request.body;
-            const previousText = request.body.previousText?.trim() ?? "";
-            const detail = request.query.detail ?? config.board.imageDetail;
-            const bytes = Buffer.from(image, "base64");
+        body: {
+          type: "object",
+          required: ["image", "mimeType"],
+          additionalProperties: false,
+          properties: {
+            image: {
+              type: "string",
+              minLength: 4,
+              // Over the limit: 413 too_large (see app.ts).
+              maxLength: maxImageChars,
+              // Plain base64, no data: prefix, no whitespace.
+              pattern: "^[A-Za-z0-9+/]+={0,2}$",
+            },
+            mimeType: { type: "string", enum: [...BOARD_IMAGE_TYPES] },
+            previousText: {
+              type: "string",
+              maxLength: limits.maxBoardPreviousTextChars,
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { image, mimeType } = request.body;
+      const previousText = request.body.previousText?.trim() ?? "";
+      const detail = request.query.detail ?? config.board.imageDetail;
+      const bytes = Buffer.from(image, "base64");
 
-            if (bytes.length > limits.maxBoardImageBytes) {
-                return sendError(
-                    reply,
-                    413,
-                    "too_large",
-                    `Images may be at most ${Math.floor(limits.maxBoardImageBytes / 1024)} KB.`
-                );
-            }
+      if (bytes.length > limits.maxBoardImageBytes) {
+        return sendError(
+          reply,
+          413,
+          "too_large",
+          `Images may be at most ${Math.floor(limits.maxBoardImageBytes / 1024)} KB.`,
+        );
+      }
 
-            if (detectImageType(bytes) !== mimeType) {
-                return sendError(
-                    reply,
-                    400,
-                    "unsupported_image",
-                    "The image is not a valid JPEG, PNG or WebP of the declared type."
-                );
-            }
+      if (detectImageType(bytes) !== mimeType) {
+        return sendError(
+          reply,
+          400,
+          "unsupported_image",
+          "The image is not a valid JPEG, PNG or WebP of the declared type.",
+        );
+      }
 
-            const user = userOf(request);
-            const reservation = await quota.guard(user, reply, "board_frames", 1);
+      const user = userOf(request);
+      const reservation = await quota.guard(user, reply, "board_frames", 1);
 
-            if (!reservation) {
-                return reply;
-            }
+      if (!reservation) {
+        return reply;
+      }
 
-            const started = Date.now();
-            const result = await ai.chat.complete({
-                messages: buildBoardMessages(
-                    `data:${mimeType};base64,${image}`,
-                    detail,
-                    previousText
-                ),
-                reasoningEffort: config.features.board.effort,
-                maxCompletionTokens: config.features.board.maxCompletionTokens,
-                json: true,
-                cacheKey: promptCacheKey(config, user.id, "board"),
-            });
-            const latencyMs = Date.now() - started;
+      const started = Date.now();
+      const result = await ai.chat.complete({
+        messages: buildBoardMessages(`data:${mimeType};base64,${image}`, detail, previousText),
+        reasoningEffort: config.features.board.effort,
+        maxCompletionTokens: config.features.board.maxCompletionTokens,
+        json: true,
+        cacheKey: promptCacheKey(config, user.id, "board"),
+      });
+      const latencyMs = Date.now() - started;
 
-            if (!result.ok) {
-                await quota.refund(reservation, request.log);
-                request.log.error(
-                    { feature: "board", errorKind: result.errorKind, detail: result.error },
-                    "ai_error"
-                );
-                return sendAiError(reply, result.errorKind);
-            }
+      if (!result.ok) {
+        await quota.refund(reservation, request.log);
+        request.log.error(
+          { feature: "board", errorKind: result.errorKind, detail: result.error },
+          "ai_error",
+        );
+        return sendAiError(reply, result.errorKind);
+      }
 
-            // OpenAI has billed the call, so its cost counts even when the
-            // output turns out to be unusable.
-            const costUsd = chatCostUsd(result.data.usage, config.prices);
-            await quota.recordCost(user, costUsd, request.log, reservation.day);
+      // OpenAI has billed the call, so its cost counts even when the
+      // output turns out to be unusable.
+      const costUsd = chatCostUsd(result.data.usage, config.prices);
+      await quota.recordCost(user, costUsd, request.log, reservation.day);
 
-            const board = parseBoardResult(result.data.text);
+      const board = parseBoardResult(result.data.text);
 
-            const logFields = {
-                feature: "board",
-                user: user.id,
+      const logFields = {
+        feature: "board",
+        user: user.id,
+        model: ai.chat.model,
+        imageBytes: bytes.length,
+        mimeType,
+        detail,
+        previousTextChars: previousText.length,
+        usage: result.data.usage,
+        costUsd,
+        latencyMs,
+      };
+
+      if (!board) {
+        await quota.refund(reservation, request.log);
+        request.log.error(logFields, "ai_invalid_json");
+        return sendError(reply, 502, "upstream_failed", "Board reading returned invalid output.");
+      }
+
+      request.log.info(
+        {
+          ...logFields,
+          hasContent: board.hasContent,
+          kind: board.kind,
+          textChars: board.text.length,
+        },
+        "ai_usage",
+      );
+
+      return {
+        ok: true,
+        ...board,
+        ...(request.authMethod?.kind === "dev"
+          ? {
+              debug: {
                 model: ai.chat.model,
-                imageBytes: bytes.length,
-                mimeType,
                 detail,
-                previousTextChars: previousText.length,
                 usage: result.data.usage,
                 costUsd,
                 latencyMs,
-            };
-
-            if (!board) {
-                await quota.refund(reservation, request.log);
-                request.log.error(logFields, "ai_invalid_json");
-                return sendError(
-                    reply,
-                    502,
-                    "upstream_failed",
-                    "Board reading returned invalid output."
-                );
+              },
             }
-
-            request.log.info(
-                {
-                    ...logFields,
-                    hasContent: board.hasContent,
-                    kind: board.kind,
-                    textChars: board.text.length,
-                },
-                "ai_usage"
-            );
-
-            return {
-                ok: true,
-                ...board,
-                ...(request.authMethod?.kind === "dev"
-                    ? {
-                          debug: {
-                              model: ai.chat.model,
-                              detail,
-                              usage: result.data.usage,
-                              costUsd,
-                              latencyMs,
-                          },
-                      }
-                    : {}),
-            };
-        }
-    );
+          : {}),
+      };
+    },
+  );
 }

@@ -1,4 +1,4 @@
-// Converts Chrome's callback-based messaging API into a typed Promise.
+/** Converts Chrome's callback-based messaging API into a typed Promise. */
 function sendRuntimeMessage(message) {
     return new Promise((resolve, reject) => {
         chrome.runtime.sendMessage(message, (response) => {
@@ -10,12 +10,12 @@ function sendRuntimeMessage(message) {
         });
     });
 }
-// Checks whether the offscreen audio-capture document currently exists.
+/** Checks whether the offscreen audio-capture document currently exists. */
 async function hasOffscreenDocument() {
     const contexts = await chrome.runtime.getContexts({});
     return contexts.some((context) => context.contextType === "OFFSCREEN_DOCUMENT");
 }
-// Creates the offscreen document only when no existing instance is available.
+/** Creates the offscreen document only when no existing instance is available. */
 async function ensureOffscreenDocument() {
     if (await hasOffscreenDocument()) {
         return;
@@ -26,14 +26,14 @@ async function ensureOffscreenDocument() {
         justification: "Capture tab audio for lecture transcription",
     });
 }
-// Closes the offscreen document when capture no longer requires it.
+/** Closes the offscreen document when capture no longer requires it. */
 async function closeOffscreenDocumentIfOpen() {
     if (!(await hasOffscreenDocument())) {
         return;
     }
     await chrome.offscreen.closeDocument();
 }
-// Initializes tab capture and forwards the generated stream ID to the offscreen document.
+/** Initializes tab capture and forwards the generated stream ID to the offscreen document. */
 async function startTabCapturePath(tabId) {
     await ensureOffscreenDocument();
     const streamId = await chrome.tabCapture.getMediaStreamId({
@@ -48,8 +48,10 @@ async function startTabCapturePath(tabId) {
         throw new Error(response.error || "Failed to start offscreen tab capture");
     }
 }
-// With `discardAudioSince`, audio buffered from that time on is dropped: it
-// belongs to another video, not to the lecture being recorded.
+/**
+ * With `discardAudioSince`, audio buffered from that time on is dropped: it
+ * belongs to another video, not to the lecture being recorded.
+ */
 async function pauseTabCapturePath(discardAudioSince) {
     const response = await sendRuntimeMessage({
         type: "PAUSE_TAB_CAPTURE_INTERNAL",
@@ -60,9 +62,11 @@ async function pauseTabCapturePath(discardAudioSince) {
         throw new Error(response.error || "Failed to pause offscreen tab capture");
     }
 }
-// Starts (or continues) recording audio for a lecture session. Safe to send
-// while already recording: the offscreen document only switches to the new
-// session id and drops audio of the previous lecture.
+/**
+ * Starts (or continues) recording audio for a lecture session. Safe to send
+ * while already recording: the offscreen document only switches to the new
+ * session id and drops audio of the previous lecture.
+ */
 async function resumeTabCapturePath(lectureSessionId) {
     const response = await sendRuntimeMessage({
         type: "RESUME_TAB_CAPTURE_INTERNAL",
@@ -73,8 +77,10 @@ async function resumeTabCapturePath(lectureSessionId) {
         throw new Error(response.error || "Failed to resume offscreen tab capture");
     }
 }
-// Stops audio capture and releases the offscreen document. The document is
-// closed even when it does not answer, so capture can never outlive a stop.
+/**
+ * Stops audio capture and releases the offscreen document. The document is
+ * closed even when it does not answer, so capture can never outlive a stop.
+ */
 async function stopTabCapturePath() {
     try {
         const response = await sendRuntimeMessage({
@@ -89,11 +95,13 @@ async function stopTabCapturePath() {
         await closeOffscreenDocumentIfOpen();
     }
 }
-// Upper bound for transcribing buffered audio before an AI request.
+/** Upper bound for transcribing buffered audio before an AI request. */
 const FLUSH_TIMEOUT_MS = 5000;
-// Sends the buffered audio for transcription and waits for pending uploads, so
-// the next AI request covers what was just said. Best effort: it returns after
-// at most FLUSH_TIMEOUT_MS and never throws.
+/**
+ * Sends the buffered audio for transcription and waits for pending uploads, so
+ * the next AI request covers what was just said. Best effort: it returns after
+ * at most FLUSH_TIMEOUT_MS and never throws.
+ */
 async function flushPendingAudio() {
     const flush = async () => {
         if (await hasOffscreenDocument()) {
@@ -117,10 +125,12 @@ async function flushPendingAudio() {
         clearTimeout(timeoutId);
     }
 }
-// Runs the summary request in the offscreen document: it can take over 30 s,
-// and Chrome terminates a service worker whose fetch takes that long.
-// Returns null when there is no offscreen document (capture is not active), or
-// when it was closed before the summary arrived.
+/**
+ * Runs the summary request in the offscreen document: it can take over 30 s,
+ * and Chrome terminates a service worker whose fetch takes that long.
+ * Returns null when there is no offscreen document (capture is not active), or
+ * when it was closed before the summary arrived.
+ */
 async function requestSummary(transcript) {
     if (!(await hasOffscreenDocument())) {
         return null;
@@ -138,8 +148,10 @@ async function requestSummary(transcript) {
         return null;
     }
 }
-// Tells the offscreen document that the user signed in or out, so a quota
-// reached by the previous account no longer holds back uploads.
+/**
+ * Tells the offscreen document that the user signed in or out, so a quota
+ * reached by the previous account no longer holds back uploads.
+ */
 async function notifyAccountChanged() {
     try {
         if (await hasOffscreenDocument()) {

@@ -21,68 +21,82 @@ const TOKEN = process.env.SMOKE_TOKEN || process.env.DEV_AUTH_TOKEN;
 const [wavPath, transcriptPath] = process.argv.slice(2);
 
 if (!TOKEN || !wavPath) {
-    console.error("Usage: node --env-file=.env scripts/smoke.mjs <chunk.wav> [transcript.txt]");
-    process.exit(1);
+  console.error("Usage: node --env-file=.env scripts/smoke.mjs <chunk.wav> [transcript.txt]");
+  process.exit(1);
 }
 
 const auth = { authorization: `Bearer ${TOKEN}` };
 
 async function call(name, path, init) {
-    const started = Date.now();
-    const res = await fetch(BASE_URL + path, init);
-    const body = await res.json().catch(() => ({}));
-    const ms = Date.now() - started;
+  const started = Date.now();
+  const res = await fetch(BASE_URL + path, init);
+  const body = await res.json().catch(() => ({}));
+  const ms = Date.now() - started;
 
-    console.log(`\n=== ${name}: HTTP ${res.status} in ${ms} ms`);
-    console.log(JSON.stringify(body, null, 2).slice(0, 1500));
+  console.log(`\n=== ${name}: HTTP ${res.status} in ${ms} ms`);
+  console.log(JSON.stringify(body, null, 2).slice(0, 1500));
 
-    return body;
+  return body;
 }
 
 function postJson(path, payload) {
-    return {
-        method: "POST",
-        headers: { ...auth, "content-type": "application/json" },
-        body: JSON.stringify(payload),
-    };
+  return {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  };
 }
 
 const wav = await readFile(wavPath);
 const transcribed = await call("transcribe", "/v1/transcribe", {
-    method: "POST",
-    headers: { ...auth, "content-type": "audio/wav" },
-    body: wav,
+  method: "POST",
+  headers: { ...auth, "content-type": "audio/wav" },
+  body: wav,
 });
 
-// Use a longer transcript file when given (better test of cost and caching),
-// otherwise the text from the audio chunk.
+/**
+ * Use a longer transcript file when given (better test of cost and caching),
+ * otherwise the text from the audio chunk.
+ */
 const transcript = transcriptPath
-    ? (await readFile(transcriptPath, "utf8")).trim()
-    : transcribed.text || "";
+  ? (await readFile(transcriptPath, "utf8")).trim()
+  : transcribed.text || "";
 
 console.log(`\n(transcript used below: ${transcript.length} characters)`);
 
-await call("ask", "/v1/ask", postJson("/v1/ask", {
+await call(
+  "ask",
+  "/v1/ask",
+  postJson("/v1/ask", {
     question: "מה הנושא המרכזי של ההרצאה?",
     transcript,
-}));
+  }),
+);
 
 await call("summary", "/v1/summary", postJson("/v1/summary", { transcript }));
 
-const topics = await call("quiz topics", "/v1/quiz/topics", postJson("/v1/quiz/topics", { transcript }));
+const topics = await call(
+  "quiz topics",
+  "/v1/quiz/topics",
+  postJson("/v1/quiz/topics", { transcript }),
+);
 
 if (topics.enoughContent && topics.quizSetId && topics.topics?.length) {
-    // Two questions on different topics of the same set: the second shows
-    // whether prompt_cache_key gives cached tokens when the topic changes.
-    for (const topic of topics.topics.slice(0, 2)) {
-        await call("quiz question", "/v1/quiz/question", postJson("/v1/quiz/question", {
-            quizSetId: topics.quizSetId,
-            transcript,
-            topic,
-        }));
-    }
+  // Two questions on different topics of the same set: the second shows
+  // whether prompt_cache_key gives cached tokens when the topic changes.
+  for (const topic of topics.topics.slice(0, 2)) {
+    await call(
+      "quiz question",
+      "/v1/quiz/question",
+      postJson("/v1/quiz/question", {
+        quizSetId: topics.quizSetId,
+        transcript,
+        topic,
+      }),
+    );
+  }
 }
 
 await call("usage", "/v1/usage", { headers: auth });
 
-console.log("\nToken usage per call is in the server log (lines with msg \"ai_usage\").");
+console.log('\nToken usage per call is in the server log (lines with msg "ai_usage").');

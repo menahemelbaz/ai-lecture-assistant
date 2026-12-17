@@ -8,10 +8,12 @@
 //
 // Never logged: tokens, transcripts, questions, audio.
 import { SERVER_BASE_URL } from "./server.js";
-// Transcription and summary wait for the server's own OpenAI timeout (60 s).
+/** Transcription and summary wait for the server's own OpenAI timeout (60 s). */
 const LONG_TIMEOUT_MS = 75000;
-// Chrome terminates a service worker whose fetch gets no response within 30 s,
-// so every call the background makes itself must give up before that.
+/**
+ * Chrome terminates a service worker whose fetch gets no response within 30 s,
+ * so every call the background makes itself must give up before that.
+ */
 const DEFAULT_TIMEOUT_MS = 28000;
 const FALLBACK_LIMITS = {
     maxTranscriptChars: 200000,
@@ -141,7 +143,7 @@ function isQuizOption(value) {
         typeof value.isCorrect === "boolean" &&
         isNonEmptyString(value.explanation));
 }
-// A question needs four options with exactly one correct answer.
+/** A question needs four options with exactly one correct answer. */
 function parseQuizQuestion(body) {
     if (body.enoughContent === false) {
         return { enoughContent: false };
@@ -173,8 +175,10 @@ function parseLimits(body) {
     };
 }
 let cachedLimits = null;
-// The server's size limits, cached in memory. A failed request falls back to
-// the known defaults and is tried again next time.
+/**
+ * The server's size limits, cached in memory. A failed request falls back to
+ * the known defaults and is tried again next time.
+ */
 export async function getServerLimits() {
     if (cachedLimits) {
         return cachedLimits;

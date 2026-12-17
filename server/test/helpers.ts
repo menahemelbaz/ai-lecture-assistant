@@ -1,10 +1,4 @@
-import type {
-    AiProviders,
-    AiResult,
-    ChatMessage,
-    ChatRequest,
-    ChatUsage,
-} from "../src/ai.js";
+import type { AiProviders, AiResult, ChatMessage, ChatRequest, ChatUsage } from "../src/ai.js";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
@@ -15,177 +9,183 @@ export const TEST_TOKEN = "t".repeat(40);
 
 export const AUTH = { authorization: `Bearer ${TEST_TOKEN}` };
 
-// Builds a mono 16-bit PCM WAV like src/offscreen/wavEncoder.ts does.
+/** Builds a mono 16-bit PCM WAV like src/offscreen/wavEncoder.ts does. */
 export function makeWav(seconds: number, sampleRate = 16000): Buffer {
-    const dataBytes = Math.round(seconds * sampleRate) * 2;
-    const buffer = Buffer.alloc(44 + dataBytes);
+  const dataBytes = Math.round(seconds * sampleRate) * 2;
+  const buffer = Buffer.alloc(44 + dataBytes);
 
-    buffer.write("RIFF", 0, "ascii");
-    buffer.writeUInt32LE(36 + dataBytes, 4);
-    buffer.write("WAVE", 8, "ascii");
-    buffer.write("fmt ", 12, "ascii");
-    buffer.writeUInt32LE(16, 16);
-    buffer.writeUInt16LE(1, 20); // PCM
-    buffer.writeUInt16LE(1, 22); // mono
-    buffer.writeUInt32LE(sampleRate, 24);
-    buffer.writeUInt32LE(sampleRate * 2, 28);
-    buffer.writeUInt16LE(2, 32);
-    buffer.writeUInt16LE(16, 34);
-    buffer.write("data", 36, "ascii");
-    buffer.writeUInt32LE(dataBytes, 40);
+  buffer.write("RIFF", 0, "ascii");
+  buffer.writeUInt32LE(36 + dataBytes, 4);
+  buffer.write("WAVE", 8, "ascii");
+  buffer.write("fmt ", 12, "ascii");
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20); // PCM
+  buffer.writeUInt16LE(1, 22); // mono
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36, "ascii");
+  buffer.writeUInt32LE(dataBytes, 40);
 
-    return buffer;
+  return buffer;
 }
 
-// The text of a message: its string content, or its text parts joined.
+/** The text of a message: its string content, or its text parts joined. */
 export function textOf(message: ChatMessage): string {
-    return typeof message.content === "string"
-        ? message.content
-        : message.content
-              .map((part) => (part.type === "text" ? part.text : ""))
-              .join("\n");
+  return typeof message.content === "string"
+    ? message.content
+    : message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 }
 
 export interface FakeAi extends AiProviders {
-    chatCalls: ChatRequest[];
-    transcribeCalls: Buffer[];
+  chatCalls: ChatRequest[];
+  transcribeCalls: Buffer[];
 }
 
 type ChatReply = AiResult<{ text: string; usage: ChatUsage | null }>;
 
-export function makeFakeAi(options: {
+export function makeFakeAi(
+  options: {
     chatText?: string | ((request: ChatRequest) => string);
     chatResult?: ChatReply;
     chatUsage?: ChatUsage;
     transcriptText?: string;
     transcribeResult?: AiResult<{ text: string }>;
-} = {}): FakeAi {
-    const chatCalls: ChatRequest[] = [];
-    const transcribeCalls: Buffer[] = [];
+  } = {},
+): FakeAi {
+  const chatCalls: ChatRequest[] = [];
+  const transcribeCalls: Buffer[] = [];
 
-    return {
-        chatCalls,
-        transcribeCalls,
-        chat: {
-            model: "fake-chat",
-            async complete(request) {
-                chatCalls.push(request);
+  return {
+    chatCalls,
+    transcribeCalls,
+    chat: {
+      model: "fake-chat",
+      async complete(request) {
+        chatCalls.push(request);
 
-                if (options.chatResult) {
-                    return options.chatResult;
-                }
+        if (options.chatResult) {
+          return options.chatResult;
+        }
 
-                const text =
-                    typeof options.chatText === "function"
-                        ? options.chatText(request)
-                        : options.chatText ?? "fake answer";
+        const text =
+          typeof options.chatText === "function"
+            ? options.chatText(request)
+            : (options.chatText ?? "fake answer");
 
-                return { ok: true, data: { text, usage: options.chatUsage ?? null } };
-            },
-        },
-        transcription: {
-            model: "fake-transcribe",
-            async transcribe(wav) {
-                transcribeCalls.push(wav);
+        return { ok: true, data: { text, usage: options.chatUsage ?? null } };
+      },
+    },
+    transcription: {
+      model: "fake-transcribe",
+      async transcribe(wav) {
+        transcribeCalls.push(wav);
 
-                if (options.transcribeResult) {
-                    return options.transcribeResult;
-                }
+        if (options.transcribeResult) {
+          return options.transcribeResult;
+        }
 
-                return { ok: true, data: { text: options.transcriptText ?? "שלום" } };
-            },
-        },
-    };
+        return { ok: true, data: { text: options.transcriptText ?? "שלום" } };
+      },
+    },
+  };
 }
 
 export const TEST_GOOGLE_CLIENT_ID = "1234-test.apps.googleusercontent.com";
 
 export const TEST_ENV = {
-    OPENAI_API_KEY: "sk-test",
-    DEV_AUTH_TOKEN: TEST_TOKEN,
-    DATABASE_URL: "postgres://unused-in-route-tests",
-    GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
+  OPENAI_API_KEY: "sk-test",
+  DEV_AUTH_TOKEN: TEST_TOKEN,
+  DATABASE_URL: "postgres://unused-in-route-tests",
+  GOOGLE_CLIENT_ID: TEST_GOOGLE_CLIENT_ID,
 };
 
-// A locally generated key pair stands in for Google's signing keys: tests
-// never call Google.
+/**
+ * A locally generated key pair stands in for Google's signing keys: tests
+ * never call Google.
+ */
 const googleKeyPair = await generateKeyPair("RS256");
-const googlePublicJwk = { ...(await exportJWK(googleKeyPair.publicKey)), kid: "test-key", alg: "RS256" };
+const googlePublicJwk = {
+  ...(await exportJWK(googleKeyPair.publicKey)),
+  kid: "test-key",
+  alg: "RS256",
+};
 export const testGoogleKeys = createLocalJWKSet({ keys: [googlePublicJwk] });
 
-// A different key Google never published (bad-signature tests).
+/** A different key Google never published (bad-signature tests). */
 export const strangerKey: CryptoKey = (await generateKeyPair("RS256")).privateKey;
 
 export interface IdTokenOptions {
-    sub?: string;
-    email?: string;
-    emailVerified?: unknown;
-    nonce?: string;
-    issuer?: string;
-    audience?: string;
-    // Seconds since the epoch; defaults: issued now, valid 1 hour.
-    issuedAt?: number;
-    expiresAt?: number;
-    signingKey?: CryptoKey;
+  sub?: string;
+  email?: string;
+  emailVerified?: unknown;
+  nonce?: string;
+  issuer?: string;
+  audience?: string;
+  /** Seconds since the epoch; defaults: issued now, valid 1 hour. */
+  issuedAt?: number;
+  expiresAt?: number;
+  signingKey?: CryptoKey;
 }
 
-// Signs an ID token shaped like Google's.
+/** Signs an ID token shaped like Google's. */
 export async function makeIdToken(options: IdTokenOptions = {}): Promise<string> {
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    const issuedAt = options.issuedAt ?? nowSeconds;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const issuedAt = options.issuedAt ?? nowSeconds;
 
-    return new SignJWT({
-        email: options.email ?? "student@example.com",
-        email_verified: "emailVerified" in options ? options.emailVerified : true,
-        nonce: options.nonce ?? TEST_NONCE,
-    })
-        .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: "JWT" })
-        .setIssuer(options.issuer ?? "https://accounts.google.com")
-        .setAudience(options.audience ?? TEST_GOOGLE_CLIENT_ID)
-        .setSubject(options.sub ?? "109876543210")
-        .setIssuedAt(issuedAt)
-        .setExpirationTime(options.expiresAt ?? issuedAt + 3600)
-        .sign(options.signingKey ?? googleKeyPair.privateKey);
+  return new SignJWT({
+    email: options.email ?? "student@example.com",
+    email_verified: "emailVerified" in options ? options.emailVerified : true,
+    nonce: options.nonce ?? TEST_NONCE,
+  })
+    .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: "JWT" })
+    .setIssuer(options.issuer ?? "https://accounts.google.com")
+    .setAudience(options.audience ?? TEST_GOOGLE_CLIENT_ID)
+    .setSubject(options.sub ?? "109876543210")
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(options.expiresAt ?? issuedAt + 3600)
+    .sign(options.signingKey ?? googleKeyPair.privateKey);
 }
 
 export const TEST_NONCE = "n0nce-abcdefghijklmnopqrstuvwxyz";
 
 export function makeTestGoogleVerifier(now?: () => Date): GoogleTokenVerifier {
-    return createGoogleTokenVerifier({ clientId: TEST_GOOGLE_CLIENT_ID, keys: testGoogleKeys, now });
+  return createGoogleTokenVerifier({ clientId: TEST_GOOGLE_CLIENT_ID, keys: testGoogleKeys, now });
 }
 
 export function makeApp(
-    ai: FakeAi,
-    env: Record<string, string | undefined> = {},
-    options: { store?: MemoryUsageStore; now?: () => Date } = {}
+  ai: FakeAi,
+  env: Record<string, string | undefined> = {},
+  options: { store?: MemoryUsageStore; now?: () => Date } = {},
 ) {
-    const config = loadConfig({ ...TEST_ENV, ...env });
+  const config = loadConfig({ ...TEST_ENV, ...env });
 
-    return buildApp({
-        config,
-        ai,
-        store: options.store ?? new MemoryUsageStore(),
-        googleVerifier: makeTestGoogleVerifier(options.now),
-        now: options.now,
-        logger: false,
-    });
+  return buildApp({
+    config,
+    ai,
+    store: options.store ?? new MemoryUsageStore(),
+    googleVerifier: makeTestGoogleVerifier(options.now),
+    now: options.now,
+    logger: false,
+  });
 }
 
-// The users.id the dev token maps to.
+/** The users.id the dev token maps to. */
 export async function devUserId(store: MemoryUsageStore): Promise<string> {
-    return (await store.findOrCreateUser("dev")).id;
+  return (await store.findOrCreateUser("dev")).id;
 }
 
-// A clock the test can move.
+/** A clock the test can move. */
 export function makeClock(iso: string) {
-    let current = new Date(iso);
-    return {
-        now: () => current,
-        set: (next: string) => {
-            current = new Date(next);
-        },
-        advanceMs: (ms: number) => {
-            current = new Date(current.getTime() + ms);
-        },
-    };
+  let current = new Date(iso);
+  return {
+    now: () => current,
+    set: (next: string) => {
+      current = new Date(next);
+    },
+    advanceMs: (ms: number) => {
+      current = new Date(current.getTime() + ms);
+    },
+  };
 }

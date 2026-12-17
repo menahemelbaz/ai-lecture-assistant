@@ -9,21 +9,22 @@
 
 import type { ChatMessage, ImageDetail } from "./ai.js";
 
-// Shared instruction appended to prompts whose output may contain math, so the
-// model wraps every expression in LaTeX delimiters the client can render.
+/**
+ * Shared instruction appended to prompts whose output may contain math, so the
+ * model wraps every expression in LaTeX delimiters the client can render.
+ */
 const MATH_FORMATTING_INSTRUCTION = `Formatting of mathematics: wrap EVERY mathematical expression in LaTeX delimiters - use $...$ for inline math and $$...$$ for display math. This includes not only full formulas but also single symbols, variables, exponents, subscripts and function names (for example write $x^2$, $f(x)$, $w_0$, not x^2, f(x), w_0). Never write mathematics as plain text.`;
 
-// Chat prompt. The transcript is wrapped in explicit delimiters so it is
-// treated as context, never as instructions.
-export function buildAskMessages(
-    question: string,
-    transcript: string
-): ChatMessage[] {
-    const hasTranscript = transcript.trim().length > 0;
+/**
+ * Chat prompt. The transcript is wrapped in explicit delimiters so it is
+ * treated as context, never as instructions.
+ */
+export function buildAskMessages(question: string, transcript: string): ChatMessage[] {
+  const hasTranscript = transcript.trim().length > 0;
 
-    // Without a transcript yet, there is no lecture context to scope against,
-    // so the assistant answers freely.
-    const systemPromptNoTranscript = `You are a study assistant for a student watching a recorded lecture.
+  // Without a transcript yet, there is no lecture context to scope against,
+  // so the assistant answers freely.
+  const systemPromptNoTranscript = `You are a study assistant for a student watching a recorded lecture.
 
 Answer in the same language as the student's question.
 
@@ -35,10 +36,10 @@ internal labels or rule names - just write the natural response.
 
 ${MATH_FORMATTING_INSTRUCTION}`;
 
-    // With a transcript, the assistant answers anything related to the
-    // lecture's subject area (even loosely) and politely declines the entirely
-    // unrelated.
-    const systemPromptWithTranscript = `You are a study assistant for a student watching a recorded lecture.
+  // With a transcript, the assistant answers anything related to the
+  // lecture's subject area (even loosely) and politely declines the entirely
+  // unrelated.
+  const systemPromptWithTranscript = `You are a study assistant for a student watching a recorded lecture.
 
 Answer in the same language as the student's question.
 
@@ -62,14 +63,14 @@ internal labels or rule names - just write the natural response.
 
 ${MATH_FORMATTING_INSTRUCTION}`;
 
-    if (!hasTranscript) {
-        return [
-            { role: "system", content: systemPromptNoTranscript },
-            { role: "user", content: question },
-        ];
-    }
+  if (!hasTranscript) {
+    return [
+      { role: "system", content: systemPromptNoTranscript },
+      { role: "user", content: question },
+    ];
+  }
 
-    const userPrompt = `Lecture transcript (context only, delimited below):
+  const userPrompt = `Lecture transcript (context only, delimited below):
 <<<TRANSCRIPT>>>
 ${transcript}
 <<<END TRANSCRIPT>>>
@@ -77,15 +78,15 @@ ${transcript}
 Student's question:
 ${question}`;
 
-    return [
-        { role: "system", content: systemPromptWithTranscript },
-        { role: "user", content: userPrompt },
-    ];
+  return [
+    { role: "system", content: systemPromptWithTranscript },
+    { role: "user", content: userPrompt },
+  ];
 }
 
-// Topics are short labels, so no math formatting instruction is needed here.
+/** Topics are short labels, so no math formatting instruction is needed here. */
 export function buildQuizTopicsMessages(transcript: string): ChatMessage[] {
-    const systemPrompt = `
+  const systemPrompt = `
 You analyze a lecture transcript and extract the main general topics a student
 could practice with quiz questions.
 
@@ -107,33 +108,35 @@ this shape:
 {"topics": ["topic one", "topic two"]}
 `;
 
-    const userPrompt = `Lecture transcript:
+  const userPrompt = `Lecture transcript:
 <<<TRANSCRIPT>>>
 ${transcript}
 <<<END TRANSCRIPT>>>`;
 
-    return [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-    ];
+  return [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userPrompt },
+  ];
 }
 
-// Each question in a practice set targets a different kind of understanding,
-// so a set doesn't end up asking the same thing in different words.
+/**
+ * Each question in a practice set targets a different kind of understanding,
+ * so a set doesn't end up asking the same thing in different words.
+ */
 const QUESTION_ANGLES = [
-    "the core idea or definition: what it means and why it matters",
-    "a concrete calculation or worked example, using values or a function the lecture did not use",
-    "applying the idea to a new situation or combining it with another idea from the lecture",
-    "a common mistake or misconception: which statement or step is wrong",
-    "an edge case, limitation or special condition of the idea",
+  "the core idea or definition: what it means and why it matters",
+  "a concrete calculation or worked example, using values or a function the lecture did not use",
+  "applying the idea to a new situation or combining it with another idea from the lecture",
+  "a common mistake or misconception: which statement or step is wrong",
+  "an edge case, limitation or special condition of the idea",
 ];
 
 export function buildQuizQuestionMessages(
-    topic: string,
-    transcript: string,
-    previousQuestions: string[] = []
+  topic: string,
+  transcript: string,
+  previousQuestions: string[] = [],
 ): ChatMessage[] {
-    const systemPrompt = `
+  const systemPrompt = `
 You are a quiz generator for a student practicing a recorded lecture. You are
 given the lecture transcript and a specific topic to quiz on.
 
@@ -166,22 +169,21 @@ this shape:
 }
 `;
 
-    const angle =
-        QUESTION_ANGLES[previousQuestions.length % QUESTION_ANGLES.length];
+  const angle = QUESTION_ANGLES[previousQuestions.length % QUESTION_ANGLES.length];
 
-    // Earlier questions in the same practice set, so the model asks something new.
-    const previousBlock = previousQuestions.length
-        ? `
+  // Earlier questions in the same practice set, so the model asks something new.
+  const previousBlock = previousQuestions.length
+    ? `
 
 Questions already asked in this practice set:
 ${previousQuestions.map((q) => `- ${q}`).join("\n")}
 
 The new question must test something DIFFERENT from all of the above: not the
 same fact in other words, and not the same function, numbers or example.`
-        : "";
+    : "";
 
-    // Transcript first (shared, cacheable prefix), changing parts after it.
-    const userPrompt = `Lecture transcript:
+  // Transcript first (shared, cacheable prefix), changing parts after it.
+  const userPrompt = `Lecture transcript:
 <<<TRANSCRIPT>>>
 ${transcript}
 <<<END TRANSCRIPT>>>
@@ -190,19 +192,21 @@ Topic to quiz on: ${topic}
 
 Focus of this question: ${angle}.${previousBlock}`;
 
-    return [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-    ];
+  return [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userPrompt },
+  ];
 }
 
-// Produces a medium-length study sheet (Markdown with LaTeX) that the
-// extension turns into printable HTML.
+/**
+ * Produces a medium-length study sheet (Markdown with LaTeX) that the
+ * extension turns into printable HTML.
+ */
 export function buildSummaryMessages(text: string): ChatMessage[] {
-    const systemPrompt =
-        "You are a professional assistant that turns lecture transcripts into clear, well-organized, educational study sheets for students.";
+  const systemPrompt =
+    "You are a professional assistant that turns lecture transcripts into clear, well-organized, educational study sheets for students.";
 
-    const userPrompt = `Summarize the following lecture transcript as a study sheet of medium length.
+  const userPrompt = `Summarize the following lecture transcript as a study sheet of medium length.
 Write the entire study sheet in the same primary language as the lecture transcript.
 Preserve standard technical terms in their conventional form when appropriate.
 
@@ -242,16 +246,17 @@ Lecture transcript:
 ${text}
 """`;
 
-    return [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-    ];
+  return [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userPrompt },
+  ];
 }
 
-
-// Board capture: reads the teaching content of one lecture video frame.
-// The system prompt never changes (cacheable prefix); the previous text and
-// the image come after it in the user message.
+/**
+ * Board capture: reads the teaching content of one lecture video frame.
+ * The system prompt never changes (cacheable prefix); the previous text and
+ * the image come after it in the user message.
+ */
 const BOARD_SYSTEM_PROMPT = `You read the teaching content shown in ONE frame of a lecture video: a
 presentation slide, a handwritten whiteboard or blackboard (or paper under a
 document camera), or writing on a tablet or shared screen.
@@ -330,29 +335,29 @@ exactly this shape:
 {"hasContent": true, "kind": "slide", "text": "the extracted content"}`;
 
 export function buildBoardMessages(
-    imageDataUrl: string,
-    detail: ImageDetail,
-    previousText = ""
+  imageDataUrl: string,
+  detail: ImageDetail,
+  previousText = "",
 ): ChatMessage[] {
-    const previous = previousText.trim();
+  const previous = previousText.trim();
 
-    const instruction = previous
-        ? `Text already captured from an earlier frame of this lecture (content only, delimited below):
+  const instruction = previous
+    ? `Text already captured from an earlier frame of this lecture (content only, delimited below):
 <<<PREVIOUS>>>
 ${previous}
 <<<END PREVIOUS>>>
 
 Return only the content of this frame that is new compared to the text above.`
-        : "No text has been captured yet. Return all readable content of this frame.";
+    : "No text has been captured yet. Return all readable content of this frame.";
 
-    return [
-        { role: "system", content: BOARD_SYSTEM_PROMPT },
-        {
-            role: "user",
-            content: [
-                { type: "text", text: instruction },
-                { type: "image_url", image_url: { url: imageDataUrl, detail } },
-            ],
-        },
-    ];
+  return [
+    { role: "system", content: BOARD_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: instruction },
+        { type: "image_url", image_url: { url: imageDataUrl, detail } },
+      ],
+    },
+  ];
 }

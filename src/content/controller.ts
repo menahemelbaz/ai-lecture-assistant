@@ -4,26 +4,22 @@
 const PANEL_MARGIN = 12;
 const PANEL_BUTTON_GAP = 16;
 const PANEL_DRAG_THRESHOLD = 4;
-const PANEL_IDS = [
-  "lecture-chat-panel",
-  "lecture-quiz-panel",
-  "lecture-summary-panel",
-];
+const PANEL_IDS = ["lecture-chat-panel", "lecture-quiz-panel", "lecture-summary-panel"];
 
-// Number of questions in one practice set.
+/** Number of questions in one practice set. */
 const QUIZ_SET_SIZE = 5;
 
-// Starter questions shown on the empty chat screen.
+/** Starter questions shown on the empty chat screen. */
 const CHAT_SUGGESTIONS: { icon: string; text: string }[] = [
   { icon: "list", text: "Summarize what's been said so far" },
   { icon: "bulb", text: "Explain the last concept" },
   { icon: "star", text: "Give me an example" },
 ];
 
-// State of the practice set currently shown in the quiz panel.
+/** State of the practice set currently shown in the quiz panel. */
 interface QuizSessionState {
   topic: string;
-  // The server's set this session's questions belong to (5 per set).
+  /** The server's set this session's questions belong to (5 per set). */
   quizSetId: string;
   index: number;
   correct: number;
@@ -31,31 +27,35 @@ interface QuizSessionState {
   results: { question: string; correct: boolean }[];
   previousQuestions: string[];
   prefetched: Promise<QuizQuestionResponse> | null;
-  // The last question request failed, so the panel shows an error.
+  /** The last question request failed, so the panel shows an error. */
   failed: boolean;
 }
 
 let quizSession: QuizSessionState | null = null;
 
-// Incremented on every quiz screen change so late responses are ignored.
+/** Incremented on every quiz screen change so late responses are ignored. */
 let quizRequestToken = 0;
 
-// Whether topics are loading or on screen. Every topics request costs an AI
-// action, so reopening the panel must not send another one.
+/**
+ * Whether topics are loading or on screen. Every topics request costs an AI
+ * action, so reopening the panel must not send another one.
+ */
 let quizTopicsActive = false;
 
-// The last generated summary, kept while its panel exists.
+/** The last generated summary, kept while its panel exists. */
 let cachedSummary: { html: string; generatedAt: Date } | null = null;
 let summaryRequestPending = false;
 
-// Incremented when the lecture or the panel changes, so a late summary of the
-// previous lecture is ignored.
+/**
+ * Incremented when the lecture or the panel changes, so a late summary of the
+ * previous lecture is ignored.
+ */
 let summaryRequestToken = 0;
 
-// Whether the lecture video is currently playing (drives the status pills).
+/** Whether the lecture video is currently playing (drives the status pills). */
 let lecturePlaying = false;
 
-// Capture is paused although a video may play: it is a different lecture.
+/** Capture is paused although a video may play: it is a different lecture. */
 let captureHeld = false;
 
 function getLogoUrl(): string {
@@ -71,14 +71,8 @@ function isPanelOpen(panel: HTMLDivElement | null): boolean {
 }
 
 function placePanel(panel: HTMLDivElement, left: number, top: number): void {
-  const maxLeft = Math.max(
-    PANEL_MARGIN,
-    window.innerWidth - panel.offsetWidth - PANEL_MARGIN
-  );
-  const maxTop = Math.max(
-    PANEL_MARGIN,
-    window.innerHeight - panel.offsetHeight - PANEL_MARGIN
-  );
+  const maxLeft = Math.max(PANEL_MARGIN, window.innerWidth - panel.offsetWidth - PANEL_MARGIN);
+  const maxTop = Math.max(PANEL_MARGIN, window.innerHeight - panel.offsetHeight - PANEL_MARGIN);
 
   panel.style.left = `${Math.min(Math.max(left, PANEL_MARGIN), maxLeft)}px`;
   panel.style.top = `${Math.min(Math.max(top, PANEL_MARGIN), maxTop)}px`;
@@ -93,7 +87,7 @@ function positionPanelBesideMainButton(panel: HTMLDivElement): void {
     placePanel(
       panel,
       window.innerWidth - panel.offsetWidth - PANEL_MARGIN,
-      window.innerHeight - panel.offsetHeight - PANEL_MARGIN
+      window.innerHeight - panel.offsetHeight - PANEL_MARGIN,
     );
     return;
   }
@@ -101,11 +95,9 @@ function positionPanelBesideMainButton(panel: HTMLDivElement): void {
   const buttonRect = wrapper.getBoundingClientRect();
   const leftPosition = buttonRect.left - panel.offsetWidth - PANEL_BUTTON_GAP;
   const rightPosition = buttonRect.right + PANEL_BUTTON_GAP;
-  const buttonIsOnLeft =
-    buttonRect.left + buttonRect.width / 2 < window.innerWidth / 2;
+  const buttonIsOnLeft = buttonRect.left + buttonRect.width / 2 < window.innerWidth / 2;
   const canOpenOnLeft = leftPosition >= PANEL_MARGIN;
-  const canOpenOnRight =
-    rightPosition + panel.offsetWidth <= window.innerWidth - PANEL_MARGIN;
+  const canOpenOnRight = rightPosition + panel.offsetWidth <= window.innerWidth - PANEL_MARGIN;
 
   let left: number;
 
@@ -158,8 +150,7 @@ function setupPanelDrag(panel: HTMLDivElement): void {
 
     if (
       !dragged &&
-      Math.hypot(event.clientX - startX, event.clientY - startY) <
-        PANEL_DRAG_THRESHOLD
+      Math.hypot(event.clientX - startX, event.clientY - startY) < PANEL_DRAG_THRESHOLD
     ) {
       return;
     }
@@ -190,10 +181,10 @@ function setupPanelDrag(panel: HTMLDivElement): void {
   header.addEventListener("pointercancel", finishDrag);
 }
 
-// Builds the shared panel shell: gradient header, scrollable body, footer.
+/** Builds the shared panel shell: gradient header, scrollable body, footer. */
 function createSidePanel(
   id: string,
-  title: string
+  title: string,
 ): { panel: HTMLDivElement; body: HTMLDivElement; footer: HTMLDivElement } {
   const panel = document.createElement("div");
   panel.id = id;
@@ -225,11 +216,9 @@ function createSidePanel(
     titleElement.textContent = title;
   }
 
-  panel
-    .querySelector<HTMLButtonElement>(".la-panel-close")
-    ?.addEventListener("click", () => {
-      hidePanel(panel);
-    });
+  panel.querySelector<HTMLButtonElement>(".la-panel-close")?.addEventListener("click", () => {
+    hidePanel(panel);
+  });
 
   document.body.appendChild(panel);
   setupPanelDrag(panel);
@@ -242,8 +231,10 @@ function createSidePanel(
   };
 }
 
-// Opens a panel next to the main button (or where the user dragged it) and
-// closes the other panels.
+/**
+ * Opens a panel next to the main button (or where the user dragged it) and
+ * closes the other panels.
+ */
 function showPanel(panel: HTMLDivElement): void {
   for (const id of PANEL_IDS) {
     const other = getPanel(id);
@@ -276,7 +267,7 @@ function hidePanel(panel: HTMLDivElement): void {
   panel.style.display = "none";
 }
 
-// Toggles a panel and reports whether it is now open.
+/** Toggles a panel and reports whether it is now open. */
 function togglePanel(panel: HTMLDivElement): boolean {
   if (isPanelOpen(panel)) {
     hidePanel(panel);
@@ -291,27 +282,23 @@ function updateStatusElements(): void {
   const transcribing = lecturePlaying && !captureHeld;
   const label = transcribing ? "Transcribing" : "Paused";
 
-  document.querySelectorAll<HTMLElement>(".la-panel .la-status").forEach(
-    (status) => {
-      status.classList.toggle("is-paused", !transcribing);
+  document.querySelectorAll<HTMLElement>(".la-panel .la-status").forEach((status) => {
+    status.classList.toggle("is-paused", !transcribing);
 
-      const text = status.querySelector(".la-status-text");
-      if (text) {
-        text.textContent = label;
-      }
+    const text = status.querySelector(".la-status-text");
+    if (text) {
+      text.textContent = label;
     }
-  );
+  });
 
-  document
-    .getElementById("wrapper-main-button")
-    ?.classList.toggle("is-recording", transcribing);
+  document.getElementById("wrapper-main-button")?.classList.toggle("is-recording", transcribing);
 }
 
-// Small helper for building elements with a class and optional text.
+/** Small helper for building elements with a class and optional text. */
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className: string,
-  text?: string
+  text?: string,
 ): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
   element.className = className;
@@ -332,7 +319,7 @@ function iconElement(name: string, size: number, className = ""): HTMLSpanElemen
 function makeButton(
   className: string,
   label: string,
-  icon?: { name: string; position: "start" | "end" }
+  icon?: { name: string; position: "start" | "end" },
 ): HTMLButtonElement {
   const button = el("button", className);
   button.type = "button";
@@ -352,7 +339,7 @@ function makeButton(
   return button;
 }
 
-// A button offered next to a status message.
+/** A button offered next to a status message. */
 interface StatusAction {
   label: string;
   icon?: string;
@@ -368,11 +355,13 @@ const SIGN_IN_ACTION: StatusAction = {
   onClick: () => ContentUI.openOptionsPage(),
 };
 
-// The buttons that fit a failed request. Retrying cannot help with a used-up
-// quota. A signed-out user signs in on the options page, then retries here.
+/**
+ * The buttons that fit a failed request. Retrying cannot help with a used-up
+ * quota. A signed-out user signs in on the options page, then retries here.
+ */
 function actionsForError(
   errorKind: ServerErrorKind | undefined,
-  retry: () => void
+  retry: () => void,
 ): StatusAction[] {
   switch (errorKind) {
     case "not_signed_in":
@@ -397,13 +386,13 @@ function makeActionButton(action: StatusAction): HTMLButtonElement {
   const button = makeButton(
     "la-button la-button-secondary la-button-small",
     action.label,
-    action.icon ? { name: action.icon, position: "start" } : undefined
+    action.icon ? { name: action.icon, position: "start" } : undefined,
   );
   button.addEventListener("click", action.onClick);
   return button;
 }
 
-// Renders a centered loading, error or info message into a panel body.
+/** Renders a centered loading, error or info message into a panel body. */
 function renderStatus(
   target: HTMLElement,
   kind: "loading" | "error" | "info",
@@ -452,7 +441,7 @@ function renderChatWelcome(container: HTMLElement): void {
   const description = el(
     "p",
     "la-welcome-text",
-    "I'm following the lecture in real time. Ask me for a summary, an explanation or an example of anything that was said."
+    "I'm following the lecture in real time. Ask me for a summary, an explanation or an example of anything that was said.",
   );
 
   hero.appendChild(tile);
@@ -470,9 +459,7 @@ function renderChatWelcome(container: HTMLElement): void {
     button.appendChild(iconElement("chevron", 16, "la-suggestion-chevron"));
 
     button.addEventListener("click", () => {
-      const input = document.getElementById(
-        "lecture-chat-input"
-      ) as HTMLInputElement | null;
+      const input = document.getElementById("lecture-chat-input") as HTMLInputElement | null;
 
       if (input) {
         input.value = suggestion.text;
@@ -488,12 +475,12 @@ function renderChatWelcome(container: HTMLElement): void {
   container.appendChild(welcome);
 }
 
-// Fills an assistant card with the final answer (or an error message).
+/** Fills an assistant card with the final answer (or an error message). */
 function fillAssistantMessage(
   message: HTMLElement,
   text: string,
   isError = false,
-  action?: StatusAction
+  action?: StatusAction,
 ): void {
   const content = message.querySelector<HTMLElement>(".la-answer-content");
 
@@ -565,9 +552,7 @@ function setQuizFooter(...buttons: HTMLButtonElement[]): void {
   }
 }
 
-function requestQuizQuestion(
-  session: QuizSessionState
-): Promise<QuizQuestionResponse> {
+function requestQuizQuestion(session: QuizSessionState): Promise<QuizQuestionResponse> {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(
       {
@@ -583,16 +568,18 @@ function requestQuizQuestion(
         }
 
         resolve(response || { ok: false, error: "No response was received." });
-      }
+      },
     );
   });
 }
 
-// Sends QUIZ_TOPICS, which starts a new practice set on the server. The
-// callback is skipped when the quiz screen changed in the meantime.
+/**
+ * Sends QUIZ_TOPICS, which starts a new practice set on the server. The
+ * callback is skipped when the quiz screen changed in the meantime.
+ */
 function requestQuizTopics(
   loadingText: string,
-  onResponse: (body: HTMLDivElement, response: QuizTopicsResponse) => void
+  onResponse: (body: HTMLDivElement, response: QuizTopicsResponse) => void,
 ): void {
   const body = getQuizBody();
 
@@ -620,17 +607,17 @@ function requestQuizTopics(
         body,
         failed || !response
           ? { ok: false, error: "Connection error. Please try again." }
-          : response
+          : response,
       );
-    }
+    },
   );
 }
 
-// Shows why a practice set could not be started. Returns false when it could.
+/** Shows why a practice set could not be started. Returns false when it could. */
 function renderQuizStartProblem(
   body: HTMLDivElement,
   response: QuizTopicsResponse,
-  retry: () => void
+  retry: () => void,
 ): boolean {
   if (!response.ok) {
     quizTopicsActive = false;
@@ -638,7 +625,7 @@ function renderQuizStartProblem(
       body,
       "error",
       response.error || "Error loading topics.",
-      ...actionsForError(response.errorKind, retry)
+      ...actionsForError(response.errorKind, retry),
     );
     return true;
   }
@@ -649,7 +636,7 @@ function renderQuizStartProblem(
       body,
       "info",
       "There is not enough lecture content to practice yet. Keep watching and try again soon.",
-      retryAction(retry)
+      retryAction(retry),
     );
     return true;
   }
@@ -657,8 +644,10 @@ function renderQuizStartProblem(
   return false;
 }
 
-// Called when the quiz panel opens: keeps an unfinished set or the topics on
-// screen, and otherwise loads what is missing.
+/**
+ * Called when the quiz panel opens: keeps an unfinished set or the topics on
+ * screen, and otherwise loads what is missing.
+ */
 function ensureQuizContent(): void {
   if (quizSession) {
     if (quizSession.failed) {
@@ -709,7 +698,7 @@ function getSummaryBody(): HTMLDivElement | null {
 
 function setSummaryExportEnabled(enabled: boolean): void {
   const exportButton = document.getElementById(
-    "lecture-summary-export"
+    "lecture-summary-export",
   ) as HTMLButtonElement | null;
 
   if (exportButton) {
@@ -717,7 +706,7 @@ function setSummaryExportEnabled(enabled: boolean): void {
   }
 }
 
-// Offered when regenerating fails and there is nothing to retry.
+/** Offered when regenerating fails and there is nothing to retry. */
 function previousSummaryAction(): StatusAction | undefined {
   const summary = cachedSummary;
 
@@ -730,15 +719,23 @@ function previousSummaryAction(): StatusAction | undefined {
     : undefined;
 }
 
-// Moves punctuation that directly follows display math ("$$...$$.") inside
-// the math, so it is not left alone on its own line after the block.
+/**
+ * Moves punctuation that directly follows display math ("$$...$$.") inside
+ * the math, so it is not left alone on its own line after the block.
+ */
 function attachPunctuationToDisplayMath(text: string): string {
   return text
-    .replace(/\$\$([^$]+?)\$\$[ \t]*([.,;:])/g, (_m, expr: string, punct: string) => `$$${expr.trimEnd()}${punct}$$`)
-    .replace(/\\\[((?:(?!\\\])[\s\S])+?)\\\][ \t]*([.,;:])/g, (_m, expr: string, punct: string) => `\\[${expr.trimEnd()}${punct}\\]`);
+    .replace(
+      /\$\$([^$]+?)\$\$[ \t]*([.,;:])/g,
+      (_m, expr: string, punct: string) => `$$${expr.trimEnd()}${punct}$$`,
+    )
+    .replace(
+      /\\\[((?:(?!\\\])[\s\S])+?)\\\][ \t]*([.,;:])/g,
+      (_m, expr: string, punct: string) => `\\[${expr.trimEnd()}${punct}\\]`,
+    );
 }
 
-// KaTeX is loaded as a content-script global before this file runs.
+/** KaTeX is loaded as a content-script global before this file runs. */
 declare const katex: {
   renderToString(input: string, options?: Record<string, unknown>): string;
 };
@@ -798,10 +795,7 @@ window.Controller = {
       return existingPanel;
     }
 
-    const { panel, body, footer } = createSidePanel(
-      "lecture-chat-panel",
-      "Lecture Chat"
-    );
+    const { panel, body, footer } = createSidePanel("lecture-chat-panel", "Lecture Chat");
 
     const messages = el("div", "la-chat-messages");
     messages.id = "lecture-chat-messages";
@@ -831,13 +825,9 @@ window.Controller = {
       <div class="la-disclaimer">AI can make mistakes. Double-check important info.</div>
     `;
 
-    const sendButton = document.getElementById(
-      "lecture-chat-send"
-    ) as HTMLButtonElement;
+    const sendButton = document.getElementById("lecture-chat-send") as HTMLButtonElement;
 
-    const input = document.getElementById(
-      "lecture-chat-input"
-    ) as HTMLInputElement;
+    const input = document.getElementById("lecture-chat-input") as HTMLInputElement;
 
     sendButton.addEventListener("click", () => {
       Controller.sendChatMessage();
@@ -870,31 +860,26 @@ window.Controller = {
 
     messagesContainer.dataset.restored = "true";
 
-    chrome.runtime.sendMessage(
-      { type: "GET_CHAT_HISTORY" },
-      (response: ChatHistoryResponse) => {
-        if (chrome.runtime.lastError) {
-          return;
-        }
-
-        if (!response?.ok || !Array.isArray(response.history)) {
-          return;
-        }
-
-        for (const exchange of response.history) {
-          Controller.addChatMessage(exchange.question, "user");
-          Controller.addChatMessage(exchange.answer, "assistant");
-        }
+    chrome.runtime.sendMessage({ type: "GET_CHAT_HISTORY" }, (response: ChatHistoryResponse) => {
+      if (chrome.runtime.lastError) {
+        return;
       }
-    );
+
+      if (!response?.ok || !Array.isArray(response.history)) {
+        return;
+      }
+
+      for (const exchange of response.history) {
+        Controller.addChatMessage(exchange.question, "user");
+        Controller.addChatMessage(exchange.answer, "assistant");
+      }
+    });
   },
 
   // Clears session UI that remains mounted during single-page navigation.
   clearChatMessages(): void {
     const messagesContainer = document.getElementById("lecture-chat-messages");
-    const input = document.getElementById(
-      "lecture-chat-input"
-    ) as HTMLInputElement | null;
+    const input = document.getElementById("lecture-chat-input") as HTMLInputElement | null;
 
     if (messagesContainer) {
       messagesContainer.replaceChildren();
@@ -945,10 +930,7 @@ window.Controller = {
     }
   },
 
-  addChatMessage(
-    text: string,
-    sender: "user" | "assistant"
-  ): HTMLDivElement | null {
+  addChatMessage(text: string, sender: "user" | "assistant"): HTMLDivElement | null {
     const messagesContainer = document.getElementById("lecture-chat-messages");
 
     if (!messagesContainer) {
@@ -985,9 +967,7 @@ window.Controller = {
   },
 
   sendChatMessage(): void {
-    const input = document.getElementById(
-      "lecture-chat-input"
-    ) as HTMLInputElement | null;
+    const input = document.getElementById("lecture-chat-input") as HTMLInputElement | null;
 
     if (!input) {
       return;
@@ -1025,11 +1005,7 @@ window.Controller = {
       (response: AskLectureResponse) => {
         if (chrome.runtime.lastError) {
           if (loadingMessage) {
-            fillAssistantMessage(
-              loadingMessage,
-              "Connection error. Please try again.",
-              true
-            );
+            fillAssistantMessage(loadingMessage, "Connection error. Please try again.", true);
           }
 
           return;
@@ -1041,23 +1017,20 @@ window.Controller = {
               loadingMessage,
               response?.error || "Error receiving a response from the server.",
               true,
-              response?.errorKind === "not_signed_in" ? SIGN_IN_ACTION : undefined
+              response?.errorKind === "not_signed_in" ? SIGN_IN_ACTION : undefined,
             );
           }
 
           return;
         }
 
-        const answer =
-          response.answer || "No response was received from the server.";
+        const answer = response.answer || "No response was received from the server.";
 
         if (loadingMessage) {
           fillAssistantMessage(loadingMessage, answer, !response.answer);
         }
 
-        const messagesContainer = document.getElementById(
-          "lecture-chat-messages"
-        );
+        const messagesContainer = document.getElementById("lecture-chat-messages");
         if (messagesContainer) {
           messagesContainer.scrollTop = messagesContainer.scrollHeight;
         }
@@ -1073,10 +1046,10 @@ window.Controller = {
             },
             () => {
               void chrome.runtime.lastError;
-            }
+            },
           );
         }
-      }
+      },
     );
   },
 
@@ -1094,10 +1067,7 @@ window.Controller = {
     quizTopicsActive = false;
     quizRequestToken += 1;
 
-    const { panel, body, footer } = createSidePanel(
-      "lecture-quiz-panel",
-      "Practice Quiz"
-    );
+    const { panel, body, footer } = createSidePanel("lecture-quiz-panel", "Practice Quiz");
 
     const quizBody = el("div", "la-quiz-body");
     quizBody.id = "lecture-quiz-body";
@@ -1157,8 +1127,8 @@ window.Controller = {
       el(
         "p",
         "la-quiz-subtitle",
-        `You'll get ${QUIZ_SET_SIZE} questions based on what the lecture covered.`
-      )
+        `You'll get ${QUIZ_SET_SIZE} questions based on what the lecture covered.`,
+      ),
     );
     body.appendChild(intro);
 
@@ -1248,18 +1218,16 @@ window.Controller = {
         body,
         "error",
         response.error || "Error preparing the question.",
-        ...actionsForError(response.errorKind, () => Controller.loadNextQuizQuestion())
+        ...actionsForError(response.errorKind, () => Controller.loadNextQuizQuestion()),
       );
       return;
     }
 
     if (!response.enoughContent || !response.options?.length) {
-      renderStatus(
-        body,
-        "info",
-        "A question cannot be prepared for this topic right now.",
-        { label: "Choose another topic", onClick: () => Controller.loadQuizTopics() }
-      );
+      renderStatus(body, "info", "A question cannot be prepared for this topic right now.", {
+        label: "Choose another topic",
+        onClick: () => Controller.loadQuizTopics(),
+      });
       return;
     }
 
@@ -1287,11 +1255,7 @@ window.Controller = {
     const progress = el("div", "la-quiz-progress");
     const progressRow = el("div", "la-quiz-progress-row");
     progressRow.appendChild(
-      el(
-        "span",
-        "la-quiz-counter",
-        `Question ${session.index + 1} of ${QUIZ_SET_SIZE}`
-      )
+      el("span", "la-quiz-counter", `Question ${session.index + 1} of ${QUIZ_SET_SIZE}`),
     );
 
     if (session.streak >= 2) {
@@ -1350,7 +1314,7 @@ window.Controller = {
   revealQuizAnswer(
     optionButtons: HTMLButtonElement[],
     options: QuizOption[],
-    chosen: QuizOption
+    chosen: QuizOption,
   ): void {
     const body = getQuizBody();
     const session = quizSession;
@@ -1390,7 +1354,7 @@ window.Controller = {
 
     const feedback = el(
       "div",
-      `la-feedback lecture-quiz-explanation ${isCorrect ? "is-correct" : "is-incorrect"}`
+      `la-feedback lecture-quiz-explanation ${isCorrect ? "is-correct" : "is-incorrect"}`,
     );
     const title = el("div", "la-feedback-title");
     title.appendChild(iconElement(isCorrect ? "check" : "alert", 16));
@@ -1432,7 +1396,7 @@ window.Controller = {
     const nextButton = makeButton(
       "la-button la-button-primary lecture-quiz-btn-primary",
       isLast ? "See results" : "Next question",
-      { name: "arrow", position: "end" }
+      { name: "arrow", position: "end" },
     );
     nextButton.addEventListener("click", () => {
       if (isLast) {
@@ -1488,11 +1452,7 @@ window.Controller = {
     }
     summary.appendChild(heading);
     summary.appendChild(
-      el(
-        "p",
-        "la-quiz-subtitle",
-        `You answered ${session.correct} of ${answered} correctly.`
-      )
+      el("p", "la-quiz-subtitle", `You answered ${session.correct} of ${answered} correctly.`),
     );
     body.appendChild(summary);
 
@@ -1548,10 +1508,7 @@ window.Controller = {
     summaryRequestPending = false;
     summaryRequestToken += 1;
 
-    const { panel, body, footer } = createSidePanel(
-      "lecture-summary-panel",
-      "Lecture Summary"
-    );
+    const { panel, body, footer } = createSidePanel("lecture-summary-panel", "Lecture Summary");
 
     const summaryBody = el("div", "la-summary-body");
     summaryBody.id = "lecture-summary-body";
@@ -1610,65 +1567,56 @@ window.Controller = {
     summaryRequestPending = true;
     const token = ++summaryRequestToken;
     setSummaryExportEnabled(false);
-    renderStatus(
-      body,
-      "loading",
-      "Writing your summary… This can take up to a minute."
-    );
+    renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
 
-    chrome.runtime.sendMessage(
-      { type: "GENERATE_SUMMARY" },
-      (response: SummaryResponse) => {
-        const failed = !!chrome.runtime.lastError;
+    chrome.runtime.sendMessage({ type: "GENERATE_SUMMARY" }, (response: SummaryResponse) => {
+      const failed = !!chrome.runtime.lastError;
 
-        // The lecture or the panel changed while waiting.
-        if (token !== summaryRequestToken) {
-          return;
-        }
+      // The lecture or the panel changed while waiting.
+      if (token !== summaryRequestToken) {
+        return;
+      }
 
-        summaryRequestPending = false;
+      summaryRequestPending = false;
 
-        // The panel may have been removed (session ended) while waiting.
-        const currentBody = getSummaryBody();
+      // The panel may have been removed (session ended) while waiting.
+      const currentBody = getSummaryBody();
 
-        if (failed) {
-          if (currentBody) {
-            renderStatus(
-              currentBody,
-              "error",
-              "Connection error. Please try again.",
-              retryAction(() => Controller.generateSummary())
-            );
-          }
-          return;
-        }
-
-        if (!currentBody) {
-          return;
-        }
-
-        if (response?.ok && response.html) {
-          cachedSummary = { html: response.html, generatedAt: new Date() };
-          Controller.renderSummary(cachedSummary.html, cachedSummary.generatedAt);
-        } else {
-          const actions = actionsForError(response?.errorKind, () =>
-            Controller.generateSummary()
-          );
-          const previous = previousSummaryAction();
-
-          if (actions.length === 0 && previous) {
-            actions.push(previous);
-          }
-
+      if (failed) {
+        if (currentBody) {
           renderStatus(
             currentBody,
             "error",
-            response?.error || "Error generating summary.",
-            ...actions
+            "Connection error. Please try again.",
+            retryAction(() => Controller.generateSummary()),
           );
         }
+        return;
       }
-    );
+
+      if (!currentBody) {
+        return;
+      }
+
+      if (response?.ok && response.html) {
+        cachedSummary = { html: response.html, generatedAt: new Date() };
+        Controller.renderSummary(cachedSummary.html, cachedSummary.generatedAt);
+      } else {
+        const actions = actionsForError(response?.errorKind, () => Controller.generateSummary());
+        const previous = previousSummaryAction();
+
+        if (actions.length === 0 && previous) {
+          actions.push(previous);
+        }
+
+        renderStatus(
+          currentBody,
+          "error",
+          response?.error || "Error generating summary.",
+          ...actions,
+        );
+      }
+    });
   },
 
   // Shows the generated summary inside the panel. The HTML comes from
@@ -1699,19 +1647,12 @@ window.Controller = {
     toolbar.appendChild(regenerate);
     body.appendChild(toolbar);
 
-    const parsed = new DOMParser().parseFromString(
-      Controller.renderMathInHtml(html),
-      "text/html"
-    );
+    const parsed = new DOMParser().parseFromString(Controller.renderMathInHtml(html), "text/html");
     const source = parsed.querySelector(".summary-content") || parsed.body;
 
     const article = el("article", "la-summary-content");
     article.dir = "auto";
-    article.append(
-      ...Array.from(source.childNodes).map((node) =>
-        document.importNode(node, true)
-      )
-    );
+    article.append(...Array.from(source.childNodes).map((node) => document.importNode(node, true)));
 
     body.appendChild(article);
     body.scrollTop = 0;
@@ -1728,8 +1669,7 @@ window.Controller = {
 
     // Split on all four delimiter styles, keeping the delimiters so each
     // segment can be classified. [\s\S] matches across newlines for display math.
-    const pattern =
-      /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
+    const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
 
     const segments = attachPunctuationToDisplayMath(raw).split(pattern);
 
@@ -1773,11 +1713,7 @@ window.Controller = {
       } else if (segment.startsWith("\\(") && segment.endsWith("\\)")) {
         expression = segment.slice(2, -2);
         isDisplay = false;
-      } else if (
-        segment.startsWith("$") &&
-        segment.endsWith("$") &&
-        segment.length > 2
-      ) {
+      } else if (segment.startsWith("$") && segment.endsWith("$") && segment.length > 2) {
         expression = segment.slice(1, -1);
         isDisplay = false;
       }
@@ -1829,8 +1765,7 @@ window.Controller = {
         .replace(/&#039;/g, "'")
         .replace(/&amp;/g, "&");
 
-    const pattern =
-      /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
+    const pattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([\s\S]+?\\\))/g;
 
     return attachPunctuationToDisplayMath(html).replace(pattern, (match) => {
       let expression: string | null = null;
@@ -1883,10 +1818,7 @@ window.Controller = {
 
       // KaTeX's CSS references fonts relatively (url(fonts/...)). Rewrite those
       // to absolute extension URLs so they resolve from the srcdoc iframe.
-      cssText = cssText.replace(
-        /url\((['"]?)fonts\//g,
-        `url($1${fontsBaseUrl}`
-      );
+      cssText = cssText.replace(/url\((['"]?)fonts\//g, `url($1${fontsBaseUrl}`);
 
       styleTag = `<style>${cssText}</style>`;
     } catch (err) {

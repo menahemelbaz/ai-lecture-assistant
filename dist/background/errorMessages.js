@@ -1,8 +1,10 @@
 // All user-facing wording for failed server requests, shared by chat, quiz,
 // summary and the capture banner so it stays consistent.
-// Reset times arrive as ISO dates and are shown in the user's time zone, in
-// English like the rest of the UI. Times more than six days away (the monthly
-// free-tier reset) show the date instead of the weekday.
+/**
+ * Reset times arrive as ISO dates and are shown in the user's time zone, in
+ * English like the rest of the UI. Times more than six days away (the monthly
+ * free-tier reset) show the date instead of the weekday.
+ */
 export function formatResetTime(iso) {
     const date = new Date(iso ?? "");
     if (Number.isNaN(date.getTime())) {
@@ -20,8 +22,10 @@ export function formatResetTime(iso) {
     });
 }
 export const SIGN_IN_MESSAGE = "Sign in to use AI Lecture Assistant.";
-// Shown when the server's rate limit refused a request. Ask, summary and quiz
-// are never retried automatically: the user tries again.
+/**
+ * Shown when the server's rate limit refused a request. Ask, summary and quiz
+ * are never retried automatically: the user tries again.
+ */
 function describeRateLimit(retryAfterSeconds) {
     if (retryAfterSeconds === undefined) {
         return "Too many requests. Please wait a moment and try again.";
@@ -29,7 +33,7 @@ function describeRateLimit(retryAfterSeconds) {
     const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
     return `Too many requests. Please wait ${seconds} second${seconds === 1 ? "" : "s"} and try again.`;
 }
-// Chat, summary and quiz errors.
+/** Chat, summary and quiz errors. */
 export function describeFailure(failure) {
     const reset = formatResetTime(failure.resetsAt);
     switch (failure.errorKind) {
@@ -59,8 +63,10 @@ export function describeFailure(failure) {
             return "Something went wrong. Please try again.";
     }
 }
-// The capture banner. Audio that failed is not kept, so these say what was
-// missed instead of "try again".
+/**
+ * The capture banner. Audio that failed is not kept, so these say what was
+ * missed instead of "try again".
+ */
 export function describeCaptureFailure(failure) {
     switch (failure.errorKind) {
         case "not_signed_in":

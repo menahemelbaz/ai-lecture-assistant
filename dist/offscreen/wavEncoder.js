@@ -1,4 +1,4 @@
-// Converts normalized floating-point samples to signed 16-bit PCM values.
+/** Converts normalized floating-point samples to signed 16-bit PCM values. */
 function floatTo16BitPCM(view, offset, input) {
     let currentOffset = offset;
     for (let i = 0; i < input.length; i++) {
@@ -8,7 +8,7 @@ function floatTo16BitPCM(view, offset, input) {
     }
     return currentOffset;
 }
-// Writes the standard 44-byte header for a mono 16-bit PCM WAV file.
+/** Writes the standard 44-byte header for a mono 16-bit PCM WAV file. */
 function writeWavHeader(view, totalSamples, sampleRate) {
     const bytesPerSample = 2;
     const channels = 1;
@@ -30,7 +30,7 @@ function writeWavHeader(view, totalSamples, sampleRate) {
     view.setUint32(36, 0x64617461, false); // "data"
     view.setUint32(40, dataLength, true);
 }
-// Encodes the buffered audio chunks as a mono 16-bit PCM WAV buffer.
+/** Encodes the buffered audio chunks as a mono 16-bit PCM WAV buffer. */
 export function buildWavBuffer(packet, sampleRate) {
     const bytesPerSample = 2;
     const totalLength = 44 + packet.totalSamples * bytesPerSample;

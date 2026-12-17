@@ -1,10 +1,10 @@
-// Defines how long a video event may follow a click and still be user-initiated.
+/** Defines how long a video event may follow a click and still be user-initiated. */
 const CLICK_TO_VIDEO_EVENT = 2000;
 
-// Delays pause handling to ignore brief playback interruptions.
+/** Delays pause handling to ignore brief playback interruptions. */
 const PAUSE_CONFIRMATION = 1000;
 
-// How long after playback began it still counts as the start of a new video.
+/** How long after playback began it still counts as the start of a new video. */
 const NEW_VIDEO_WINDOW = 10000;
 
 const DIFFERENT_LECTURE_NOTICE =
@@ -13,18 +13,20 @@ const DIFFERENT_LECTURE_NOTICE =
 
 let lastClickTime = 0;
 
-// Capture waits for the recorded lecture: the tab shows a different one, or
-// the page was just loaded. Playback then resumes capture without a click, but
-// only if the background recognizes the recorded lecture.
+/**
+ * Capture waits for the recorded lecture: the tab shows a different one, or
+ * the page was just loaded. Playback then resumes capture without a click, but
+ * only if the background recognizes the recorded lecture.
+ */
 let waitingForRecordedLecture = false;
 
-// The video whose audio is being recorded.
+/** The video whose audio is being recorded. */
 let recordedVideo: HTMLVideoElement | null = null;
 
-// The YouTube video id sent with the last start request.
+/** The YouTube video id sent with the last start request. */
 let lastRequestedVideoId: string | null = null;
 
-// When each video element began playing its current source.
+/** When each video element began playing its current source. */
 const playbackStartTimes = new WeakMap<HTMLVideoElement, number>();
 
 const videosWithPlayListener = new WeakSet<HTMLVideoElement>();
@@ -47,7 +49,7 @@ function consumeLastClick(): void {
   lastClickTime = 0;
 }
 
-// Builds the metadata used to identify the current lecture session.
+/** Builds the metadata used to identify the current lecture session. */
 function getLectureContext(video: HTMLVideoElement): LectureContext {
   const duration = video.duration;
 
@@ -55,26 +57,25 @@ function getLectureContext(video: HTMLVideoElement): LectureContext {
     pageUrl: window.location.href,
     pageTitle: document.title,
     videoSrc: video.currentSrc || video.src || null,
-    videoDuration:
-      Number.isFinite(duration) && duration > 0
-        ? Math.round(duration)
-        : null,
+    videoDuration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
   };
 }
 
-// YouTube changes the video without a page load, and the address may change
-// only after the new video is already playing.
+/**
+ * YouTube changes the video without a page load, and the address may change
+ * only after the new video is already playing.
+ */
 function getYouTubeId(): string | null {
   const isYouTube = /(^|\.)youtube\.com$/.test(window.location.hostname);
 
-  return isYouTube
-    ? new URLSearchParams(window.location.search).get("v")
-    : null;
+  return isYouTube ? new URLSearchParams(window.location.search).get("v") : null;
 }
 
-// When the current video started, for discarding audio recorded since then. A
-// start long ago belongs to a lecture already being recorded, so only now is
-// it known to be a different one.
+/**
+ * When the current video started, for discarding audio recorded since then. A
+ * start long ago belongs to a lecture already being recorded, so only now is
+ * it known to be a different one.
+ */
 function getVideoStartTime(video: HTMLVideoElement): number {
   const now = Date.now();
   const startedAt = playbackStartTimes.get(video) ?? now;
@@ -87,8 +88,10 @@ function setWaitingForRecordedLecture(waiting: boolean): void {
   Controller.setCaptureHeld(waiting);
 }
 
-// A page can replace the recorded video with a new element that plays by
-// itself. Its audio would be recorded, so it is treated like user playback.
+/**
+ * A page can replace the recorded video with a new element that plays by
+ * itself. Its audio would be recorded, so it is treated like user playback.
+ */
 function replacesRecordedVideo(video: HTMLVideoElement): boolean {
   return (
     recordedVideo !== null &&
@@ -97,12 +100,14 @@ function replacesRecordedVideo(video: HTMLVideoElement): boolean {
   );
 }
 
-// Requests recording while preventing duplicate requests for the same video.
-// With `resumeOnly` the user is never asked anything: capture continues if this
-// is the recorded lecture and otherwise stays paused.
+/**
+ * Requests recording while preventing duplicate requests for the same video.
+ * With `resumeOnly` the user is never asked anything: capture continues if this
+ * is the recorded lecture and otherwise stays paused.
+ */
 function requestRecordingStart(
   video: HTMLVideoElement,
-  { confirmNewSession = false, resumeOnly = false } = {}
+  { confirmNewSession = false, resumeOnly = false } = {},
 ): void {
   if (videosWithPendingStartRequest.has(video)) {
     return;
@@ -141,9 +146,9 @@ function requestRecordingStart(
 
         const confirmed = window.confirm(
           "A new lecture was detected. Transcription is paused.\n\n" +
-          "Starting a new session will permanently delete " +
-          "the current transcript.\n\n" +
-          "Do you want to continue?"
+            "Starting a new session will permanently delete " +
+            "the current transcript.\n\n" +
+            "Do you want to continue?",
         );
 
         if (confirmed) {
@@ -166,11 +171,11 @@ function requestRecordingStart(
       if (!response?.ok) {
         videosStartedAfterUserClick.delete(video);
       }
-    }
+    },
   );
 }
 
-// Starts recording when capture is armed while the video is already playing.
+/** Starts recording when capture is armed while the video is already playing. */
 function startRecordingIfVideoIsAlreadyPlaying(): boolean {
   const video = document.querySelector<HTMLVideoElement>("video");
 
@@ -182,8 +187,7 @@ function startRecordingIfVideoIsAlreadyPlaying(): boolean {
   consumeLastClick();
 
   console.log(
-    "Tab capture was armed while the video was already playing. " +
-    "Sending START_RECORDING."
+    "Tab capture was armed while the video was already playing. " + "Sending START_RECORDING.",
   );
 
   requestRecordingStart(video);
@@ -199,7 +203,7 @@ chrome.runtime.onMessage.addListener(
   (
     message: ExtensionMessage,
     _sender: chrome.runtime.MessageSender,
-    sendResponse: (response: RecordingResponse) => void
+    sendResponse: (response: RecordingResponse) => void,
   ) => {
     if (message.type === "CAPTURE_ARMED") {
       // Avoid activating the extension UI when the page has no video.
@@ -257,7 +261,7 @@ chrome.runtime.onMessage.addListener(
     }
 
     return undefined;
-  }
+  },
 );
 
 window.Manager = {
@@ -319,8 +323,7 @@ window.Manager = {
         playbackStartTimes.set(video, Date.now());
       }
 
-      const wasAlreadyStartedByUser =
-        videosStartedAfterUserClick.has(video);
+      const wasAlreadyStartedByUser = videosStartedAfterUserClick.has(video);
 
       if (!wasAlreadyStartedByUser) {
         if (!didUserClickRecently() && !replacesRecordedVideo(video)) {
@@ -329,9 +332,7 @@ window.Manager = {
             return;
           }
 
-          console.log(
-            "Ignoring playing event because no recent user click was detected."
-          );
+          console.log("Ignoring playing event because no recent user click was detected.");
           return;
         }
 
@@ -339,9 +340,7 @@ window.Manager = {
         consumeLastClick();
       }
 
-      console.log(
-        "Video is playing after user click. Sending START_RECORDING."
-      );
+      console.log("Video is playing after user click. Sending START_RECORDING.");
 
       requestRecordingStart(video);
     });
@@ -357,24 +356,18 @@ window.Manager = {
 
     video.addEventListener("pause", () => {
       if (!videosStartedAfterUserClick.has(video)) {
-        console.log(
-          "Ignoring pause event because the video was not user-started."
-        );
+        console.log("Ignoring pause event because the video was not user-started.");
         return;
       }
 
       if (!didUserClickRecently()) {
-        console.log(
-          "Ignoring pause event because no recent user click was detected."
-        );
+        console.log("Ignoring pause event because no recent user click was detected.");
         return;
       }
 
       consumeLastClick();
 
-      console.log(
-        "Video pause event detected after user click. Waiting before stopping."
-      );
+      console.log("Video pause event detected after user click. Waiting before stopping.");
 
       const existingTimeoutId = pauseTimeouts.get(video);
 
@@ -404,7 +397,7 @@ window.Manager = {
             if (!response?.ok && response?.error) {
               console.warn(response.error);
             }
-          }
+          },
         );
       }, PAUSE_CONFIRMATION);
 

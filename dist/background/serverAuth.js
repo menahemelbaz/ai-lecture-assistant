@@ -23,7 +23,7 @@ const REQUEST_TIMEOUT_MS = 20000;
 function fail(errorKind, error) {
     return { ok: false, errorKind, error };
 }
-// 32 random bytes, base64url without padding.
+/** 32 random bytes, base64url without padding. */
 function randomToken() {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     let binary = "";
@@ -39,8 +39,10 @@ function isStoredSession(value) {
         typeof v.expiresAt === "string" &&
         typeof v.email === "string");
 }
-// Serializes writes to the stored session, so "clear it if it is still this
-// token" cannot interleave with a new sign-in.
+/**
+ * Serializes writes to the stored session, so "clear it if it is still this
+ * token" cannot interleave with a new sign-in.
+ */
 let sessionWrites = Promise.resolve();
 function runSessionWrite(write) {
     const result = sessionWrites.then(write);
@@ -55,8 +57,10 @@ async function readStoredSession() {
 function saveSession(session) {
     return runSessionWrite(() => chrome.storage.local.set({ [SESSION_STORAGE_KEY]: session }));
 }
-// Clears the session only if it still holds this token: a late 401 for an old
-// token must not erase a newer sign-in.
+/**
+ * Clears the session only if it still holds this token: a late 401 for an old
+ * token must not erase a newer sign-in.
+ */
 function clearSessionIfToken(token) {
     return runSessionWrite(async () => {
         if ((await readStoredSession())?.sessionToken === token) {
@@ -64,14 +68,14 @@ function clearSessionIfToken(token) {
         }
     });
 }
-// The same for the offscreen document, which reports only the token's hash.
+/** The same for the offscreen document, which reports only the token's hash. */
 async function clearSessionIfFingerprint(fingerprint) {
     const session = await readStoredSession();
     if (session && (await fingerprintToken(session.sessionToken)) === fingerprint) {
         await clearSessionIfToken(session.sessionToken);
     }
 }
-// The stored session, or null when there is none or it has expired.
+/** The stored session, or null when there is none or it has expired. */
 async function getSession() {
     const session = await readStoredSession();
     if (!session) {
@@ -84,8 +88,10 @@ async function getSession() {
     }
     return session;
 }
-// fetch to the server with a timeout. Network failures and timeouts resolve
-// to null instead of throwing.
+/**
+ * fetch to the server with a timeout. Network failures and timeouts resolve
+ * to null instead of throwing.
+ */
 async function serverFetch(path, init) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -100,7 +106,7 @@ async function serverFetch(path, init) {
         clearTimeout(timeoutId);
     }
 }
-// chrome.identity reports a closed window as an error with a message only.
+/** chrome.identity reports a closed window as an error with a message only. */
 function describeWebAuthFlowError(err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/did not approve|cancel|closed/i.test(message)) {
@@ -114,7 +120,7 @@ function describeWebAuthFlowError(err) {
     }
     return { errorKind: "google_error", error: "Google sign-in failed. Please try again." };
 }
-// Opens Google's sign-in and returns the ID token from the redirect URL.
+/** Opens Google's sign-in and returns the ID token from the redirect URL. */
 async function getGoogleIdToken(nonce) {
     const state = randomToken();
     const url = new URL(GOOGLE_AUTH_URL);
@@ -194,7 +200,7 @@ async function signIn() {
     await saveSession(session);
     return { ok: true, signedIn: true, email: session.email };
 }
-// Ends the session on the server (best effort), then forgets it locally.
+/** Ends the session on the server (best effort), then forgets it locally. */
 async function signOut() {
     const session = await getSession();
     if (session) {
@@ -210,10 +216,12 @@ async function signOut() {
     }
     return { ok: true, signedIn: false };
 }
-// Deletes the account on the server (DELETE /v1/account), then forgets the
-// session locally. On failure the session is kept so the user can try again;
-// a 401 means the server no longer knows the session, so the user is treated
-// as signed out. Never retried automatically.
+/**
+ * Deletes the account on the server (DELETE /v1/account), then forgets the
+ * session locally. On failure the session is kept so the user can try again;
+ * a 401 means the server no longer knows the session, so the user is treated
+ * as signed out. Never retried automatically.
+ */
 async function deleteAccount() {
     const session = await getSession();
     if (!session) {
@@ -240,7 +248,7 @@ async function deleteAccount() {
     await clearSessionIfToken(session.sessionToken);
     return { ok: true, signedIn: false };
 }
-// Sign-in state plus today's usage from GET /v1/usage.
+/** Sign-in state plus today's usage from GET /v1/usage. */
 async function getStatus() {
     const session = await getSession();
     if (!session) {

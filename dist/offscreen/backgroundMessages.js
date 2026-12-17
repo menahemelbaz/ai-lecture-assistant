@@ -1,4 +1,4 @@
-// Promise wrapper for messages from the offscreen document to the background.
+/** Promise wrapper for messages from the offscreen document to the background. */
 export function sendToBackground(message) {
     return new Promise((resolve, reject) => {
         chrome.runtime.sendMessage(message, (response) => {

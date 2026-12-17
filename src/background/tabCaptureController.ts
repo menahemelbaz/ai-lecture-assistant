@@ -1,4 +1,4 @@
-// Converts Chrome's callback-based messaging API into a typed Promise.
+/** Converts Chrome's callback-based messaging API into a typed Promise. */
 function sendRuntimeMessage<T>(message: ExtensionMessage): Promise<T> {
   return new Promise((resolve, reject) => {
     chrome.runtime.sendMessage(message, (response: T) => {
@@ -12,16 +12,14 @@ function sendRuntimeMessage<T>(message: ExtensionMessage): Promise<T> {
   });
 }
 
-// Checks whether the offscreen audio-capture document currently exists.
+/** Checks whether the offscreen audio-capture document currently exists. */
 async function hasOffscreenDocument(): Promise<boolean> {
   const contexts = await chrome.runtime.getContexts({});
 
-  return contexts.some(
-    (context) => context.contextType === "OFFSCREEN_DOCUMENT"
-  );
+  return contexts.some((context) => context.contextType === "OFFSCREEN_DOCUMENT");
 }
 
-// Creates the offscreen document only when no existing instance is available.
+/** Creates the offscreen document only when no existing instance is available. */
 async function ensureOffscreenDocument(): Promise<void> {
   if (await hasOffscreenDocument()) {
     return;
@@ -34,7 +32,7 @@ async function ensureOffscreenDocument(): Promise<void> {
   });
 }
 
-// Closes the offscreen document when capture no longer requires it.
+/** Closes the offscreen document when capture no longer requires it. */
 async function closeOffscreenDocumentIfOpen(): Promise<void> {
   if (!(await hasOffscreenDocument())) {
     return;
@@ -43,7 +41,7 @@ async function closeOffscreenDocumentIfOpen(): Promise<void> {
   await chrome.offscreen.closeDocument();
 }
 
-// Initializes tab capture and forwards the generated stream ID to the offscreen document.
+/** Initializes tab capture and forwards the generated stream ID to the offscreen document. */
 async function startTabCapturePath(tabId: number): Promise<void> {
   await ensureOffscreenDocument();
 
@@ -58,14 +56,14 @@ async function startTabCapturePath(tabId: number): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(
-      response.error || "Failed to start offscreen tab capture"
-    );
+    throw new Error(response.error || "Failed to start offscreen tab capture");
   }
 }
 
-// With `discardAudioSince`, audio buffered from that time on is dropped: it
-// belongs to another video, not to the lecture being recorded.
+/**
+ * With `discardAudioSince`, audio buffered from that time on is dropped: it
+ * belongs to another video, not to the lecture being recorded.
+ */
 async function pauseTabCapturePath(discardAudioSince?: number): Promise<void> {
   const response = await sendRuntimeMessage<InternalCaptureResponse>({
     type: "PAUSE_TAB_CAPTURE_INTERNAL",
@@ -74,15 +72,15 @@ async function pauseTabCapturePath(discardAudioSince?: number): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(
-      response.error || "Failed to pause offscreen tab capture"
-    );
+    throw new Error(response.error || "Failed to pause offscreen tab capture");
   }
 }
 
-// Starts (or continues) recording audio for a lecture session. Safe to send
-// while already recording: the offscreen document only switches to the new
-// session id and drops audio of the previous lecture.
+/**
+ * Starts (or continues) recording audio for a lecture session. Safe to send
+ * while already recording: the offscreen document only switches to the new
+ * session id and drops audio of the previous lecture.
+ */
 async function resumeTabCapturePath(lectureSessionId: string): Promise<void> {
   const response = await sendRuntimeMessage<InternalCaptureResponse>({
     type: "RESUME_TAB_CAPTURE_INTERNAL",
@@ -91,14 +89,14 @@ async function resumeTabCapturePath(lectureSessionId: string): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(
-      response.error || "Failed to resume offscreen tab capture"
-    );
+    throw new Error(response.error || "Failed to resume offscreen tab capture");
   }
 }
 
-// Stops audio capture and releases the offscreen document. The document is
-// closed even when it does not answer, so capture can never outlive a stop.
+/**
+ * Stops audio capture and releases the offscreen document. The document is
+ * closed even when it does not answer, so capture can never outlive a stop.
+ */
 async function stopTabCapturePath(): Promise<void> {
   try {
     const response = await sendRuntimeMessage<InternalCaptureResponse>({
@@ -107,21 +105,21 @@ async function stopTabCapturePath(): Promise<void> {
     });
 
     if (!response.ok) {
-      throw new Error(
-        response.error || "Failed to stop offscreen tab capture"
-      );
+      throw new Error(response.error || "Failed to stop offscreen tab capture");
     }
   } finally {
     await closeOffscreenDocumentIfOpen();
   }
 }
 
-// Upper bound for transcribing buffered audio before an AI request.
+/** Upper bound for transcribing buffered audio before an AI request. */
 const FLUSH_TIMEOUT_MS = 5000;
 
-// Sends the buffered audio for transcription and waits for pending uploads, so
-// the next AI request covers what was just said. Best effort: it returns after
-// at most FLUSH_TIMEOUT_MS and never throws.
+/**
+ * Sends the buffered audio for transcription and waits for pending uploads, so
+ * the next AI request covers what was just said. Best effort: it returns after
+ * at most FLUSH_TIMEOUT_MS and never throws.
+ */
 async function flushPendingAudio(): Promise<void> {
   const flush = async (): Promise<void> => {
     if (await hasOffscreenDocument()) {
@@ -146,13 +144,13 @@ async function flushPendingAudio(): Promise<void> {
   }
 }
 
-// Runs the summary request in the offscreen document: it can take over 30 s,
-// and Chrome terminates a service worker whose fetch takes that long.
-// Returns null when there is no offscreen document (capture is not active), or
-// when it was closed before the summary arrived.
-async function requestSummary(
-  transcript: string
-): Promise<ServerResult<string> | null> {
+/**
+ * Runs the summary request in the offscreen document: it can take over 30 s,
+ * and Chrome terminates a service worker whose fetch takes that long.
+ * Returns null when there is no offscreen document (capture is not active), or
+ * when it was closed before the summary arrived.
+ */
+async function requestSummary(transcript: string): Promise<ServerResult<string> | null> {
   if (!(await hasOffscreenDocument())) {
     return null;
   }
@@ -171,8 +169,10 @@ async function requestSummary(
   }
 }
 
-// Tells the offscreen document that the user signed in or out, so a quota
-// reached by the previous account no longer holds back uploads.
+/**
+ * Tells the offscreen document that the user signed in or out, so a quota
+ * reached by the previous account no longer holds back uploads.
+ */
 async function notifyAccountChanged(): Promise<void> {
   try {
     if (await hasOffscreenDocument()) {

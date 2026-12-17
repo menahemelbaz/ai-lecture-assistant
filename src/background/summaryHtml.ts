@@ -1,5 +1,7 @@
-// escapeHtml is ported verbatim from the former server/utils/escapeHtml.js,
-// including the &#039; form for single quotes.
+/**
+ * escapeHtml is ported verbatim from the former server/utils/escapeHtml.js,
+ * including the &#039; form for single quotes.
+ */
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -9,12 +11,12 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, "&#039;");
 }
 
-// Applies inline formatting (bold) to already-escaped text.
+/** Applies inline formatting (bold) to already-escaped text. */
 function renderInline(escapedLine: string): string {
   return escapedLine.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
-// Converts the subset of Markdown the model produces into safe HTML.
+/** Converts the subset of Markdown the model produces into safe HTML. */
 function renderMarkdown(markdown: string): string {
   const escaped = escapeHtml(markdown);
   const lines = escaped.split(/\r?\n/);
@@ -88,8 +90,10 @@ function renderMarkdown(markdown: string): string {
   return parts.join("\n");
 }
 
-// Builds the printable summary document as a clean, academic-styled page with
-// subtle orange accents matching the extension. RTL throughout.
+/**
+ * Builds the printable summary document as a clean, academic-styled page with
+ * subtle orange accents matching the extension. RTL throughout.
+ */
 export function buildSummaryHtml(summary: string): string {
   const body = renderMarkdown(summary);
 

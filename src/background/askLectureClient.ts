@@ -3,8 +3,10 @@ import { describeFailure } from "./errorMessages.js";
 import { ServerApi } from "./serverApi.js";
 import { keepRecentTranscript } from "./transcriptLimit.js";
 
-// Checked before any audio is flushed or request is sent. Returns the error
-// response for a question over the server's limit, otherwise null.
+/**
+ * Checked before any audio is flushed or request is sent. Returns the error
+ * response for a question over the server's limit, otherwise null.
+ */
 async function checkQuestion(question: string): Promise<AskLectureResponse | null> {
   const { maxQuestionChars } = await getServerLimits();
 
@@ -16,19 +18,16 @@ async function checkQuestion(question: string): Promise<AskLectureResponse | nul
     ok: false,
     errorKind: "too_large",
     error: `Your question is too long. Please keep it to ${maxQuestionChars.toLocaleString(
-      "en"
+      "en",
     )} characters or fewer.`,
   };
 }
 
-async function askLecture(
-  question: string,
-  transcript: string
-): Promise<AskLectureResponse> {
+async function askLecture(question: string, transcript: string): Promise<AskLectureResponse> {
   const { maxTranscriptChars } = await getServerLimits();
   const result = await ServerApi.ask(
     question,
-    keepRecentTranscript(transcript, maxTranscriptChars)
+    keepRecentTranscript(transcript, maxTranscriptChars),
   );
 
   if (!result.ok) {

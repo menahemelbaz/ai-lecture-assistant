@@ -1,12 +1,12 @@
 const TRANSCRIPT_STORAGE_KEY = "transcriptChunks";
 const CURRENT_SESSION_STORAGE_KEY = "currentLectureSession";
 const CHAT_HISTORY_STORAGE_KEY = "lectureChatHistory";
-// Supports transcript data stored before lecture sessions were introduced.
+/** Supports transcript data stored before lecture sessions were introduced. */
 const LEGACY_ACTIVE_TAB_STORAGE_KEY = "activeTranscriptTabId";
 let transcriptChunks = [];
 let currentSession = null;
 let chatHistory = [];
-// Verifies that a value loaded from storage is a valid lecture context.
+/** Verifies that a value loaded from storage is a valid lecture context. */
 function isLectureContext(value) {
     if (!value || typeof value !== "object") {
         return false;
@@ -15,10 +15,9 @@ function isLectureContext(value) {
     return (typeof context.pageUrl === "string" &&
         typeof context.pageTitle === "string" &&
         (typeof context.videoSrc === "string" || context.videoSrc === null) &&
-        (typeof context.videoDuration === "number" ||
-            context.videoDuration === null));
+        (typeof context.videoDuration === "number" || context.videoDuration === null));
 }
-// Verifies that a value loaded from storage is a valid lecture session.
+/** Verifies that a value loaded from storage is a valid lecture session. */
 function isLectureSession(value) {
     if (!value || typeof value !== "object") {
         return false;
@@ -29,16 +28,15 @@ function isLectureSession(value) {
         typeof session.startedAt === "number" &&
         isLectureContext(session.context));
 }
-// Verifies that a value loaded from storage is a valid chat exchange.
+/** Verifies that a value loaded from storage is a valid chat exchange. */
 function isChatExchange(value) {
     if (!value || typeof value !== "object") {
         return false;
     }
     const exchange = value;
-    return (typeof exchange.question === "string" &&
-        typeof exchange.answer === "string");
+    return typeof exchange.question === "string" && typeof exchange.answer === "string";
 }
-// Restores the transcript, lecture session, and chat history from local storage.
+/** Restores the transcript, lecture session, and chat history from local storage. */
 async function loadTranscriptState() {
     try {
         const result = await chrome.storage.local.get([
@@ -54,16 +52,13 @@ async function loadTranscriptState() {
         transcriptChunks = Array.isArray(storedChunks)
             ? storedChunks.filter((item) => typeof item === "string")
             : [];
-        chatHistory = Array.isArray(storedChat)
-            ? storedChat.filter(isChatExchange)
-            : [];
+        chatHistory = Array.isArray(storedChat) ? storedChat.filter(isChatExchange) : [];
         if (isLectureSession(storedSession)) {
             currentSession = storedSession;
             return;
         }
         // Migrate legacy transcript data into the current session structure.
-        if (transcriptChunks.length > 0 &&
-            typeof legacyActiveTabId === "number") {
+        if (transcriptChunks.length > 0 && typeof legacyActiveTabId === "number") {
             currentSession = {
                 id: crypto.randomUUID(),
                 tabId: legacyActiveTabId,
@@ -87,7 +82,7 @@ async function loadTranscriptState() {
         chatHistory = [];
     }
 }
-// Persists the current transcript, lecture session, and chat history.
+/** Persists the current transcript, lecture session, and chat history. */
 async function saveTranscriptState() {
     try {
         await chrome.storage.local.set({
@@ -101,19 +96,19 @@ async function saveTranscriptState() {
         console.error("Error saving transcript state:", err);
     }
 }
-// Clears the transcript while preserving the current lecture session.
+/** Clears the transcript while preserving the current lecture session. */
 async function clearTranscript() {
     transcriptChunks = [];
     await saveTranscriptState();
 }
-// Clears all lecture data so the next activation starts with a clean session.
+/** Clears all lecture data so the next activation starts with a clean session. */
 async function clearSession() {
     transcriptChunks = [];
     currentSession = null;
     chatHistory = [];
     await saveTranscriptState();
 }
-// Creates a new lecture session and resets its transcript and chat history.
+/** Creates a new lecture session and resets its transcript and chat history. */
 async function startNewTranscriptSession(tabId, context) {
     currentSession = {
         id: crypto.randomUUID(),
@@ -125,7 +120,7 @@ async function startNewTranscriptSession(tabId, context) {
     chatHistory = [];
     await saveTranscriptState();
 }
-// Appends transcript text only when it belongs to the active lecture session.
+/** Appends transcript text only when it belongs to the active lecture session. */
 async function appendTranscript(text, lectureSessionId) {
     const trimmedText = text.trim();
     if (!trimmedText) {
@@ -144,7 +139,7 @@ async function appendTranscript(text, lectureSessionId) {
     transcriptChunks.push(trimmedText);
     await saveTranscriptState();
 }
-// Stores a completed chat exchange only when a lecture session is active.
+/** Stores a completed chat exchange only when a lecture session is active. */
 async function appendChatExchange(question, answer) {
     const trimmedQuestion = question.trim();
     const trimmedAnswer = answer.trim();
@@ -163,7 +158,7 @@ async function appendChatExchange(question, answer) {
 function getChatHistory() {
     return chatHistory;
 }
-// The background loads the persisted state once, before it handles any message.
+/** The background loads the persisted state once, before it handles any message. */
 function getFullTranscript() {
     return transcriptChunks.join(" ").trim();
 }
@@ -179,12 +174,11 @@ function getCurrentSessionId() {
 function getActiveTabId() {
     return currentSession?.tabId ?? null;
 }
-// Extracts the stable video id from a standard YouTube watch URL.
+/** Extracts the stable video id from a standard YouTube watch URL. */
 function getYouTubeVideoId(pageUrl) {
     try {
         const url = new URL(pageUrl);
-        const isYouTubeHost = url.hostname === "youtube.com" ||
-            url.hostname.endsWith(".youtube.com");
+        const isYouTubeHost = url.hostname === "youtube.com" || url.hostname.endsWith(".youtube.com");
         if (!isYouTubeHost) {
             return null;
         }
@@ -195,7 +189,7 @@ function getYouTubeVideoId(pageUrl) {
         return null;
     }
 }
-// Compares available lecture metadata while tolerating a small duration difference.
+/** Compares available lecture metadata while tolerating a small duration difference. */
 function isSameLectureContext(current, next) {
     const currentYouTubeVideoId = getYouTubeVideoId(current.pageUrl);
     const nextYouTubeVideoId = getYouTubeVideoId(next.pageUrl);
@@ -209,32 +203,24 @@ function isSameLectureContext(current, next) {
         return false;
     }
     const bothVideoSourcesAvailable = current.videoSrc !== null && next.videoSrc !== null;
-    if (bothVideoSourcesAvailable &&
-        current.videoSrc !== next.videoSrc) {
+    if (bothVideoSourcesAvailable && current.videoSrc !== next.videoSrc) {
         return false;
     }
-    const durationDifference = current.videoDuration !== null &&
-        next.videoDuration !== null
+    const durationDifference = current.videoDuration !== null && next.videoDuration !== null
         ? Math.abs(current.videoDuration - next.videoDuration)
         : null;
     if (durationDifference !== null && durationDifference > 2) {
         return false;
     }
     const bothPageTitlesAvailable = current.pageTitle.length > 0 && next.pageTitle.length > 0;
-    if (bothPageTitlesAvailable &&
-        current.pageTitle !== next.pageTitle) {
+    if (bothPageTitlesAvailable && current.pageTitle !== next.pageTitle) {
         return false;
     }
     const hasMatchingPageUrl = bothPageUrlsAvailable && current.pageUrl === next.pageUrl;
-    const hasMatchingVideoSource = bothVideoSourcesAvailable &&
-        current.videoSrc === next.videoSrc;
+    const hasMatchingVideoSource = bothVideoSourcesAvailable && current.videoSrc === next.videoSrc;
     const hasSimilarDuration = durationDifference !== null && durationDifference <= 2;
-    const hasMatchingPageTitle = bothPageTitlesAvailable &&
-        current.pageTitle === next.pageTitle;
-    return (hasMatchingPageUrl ||
-        hasMatchingVideoSource ||
-        hasSimilarDuration ||
-        hasMatchingPageTitle);
+    const hasMatchingPageTitle = bothPageTitlesAvailable && current.pageTitle === next.pageTitle;
+    return hasMatchingPageUrl || hasMatchingVideoSource || hasSimilarDuration || hasMatchingPageTitle;
 }
 export const TranscriptStore = {
     loadTranscriptState,

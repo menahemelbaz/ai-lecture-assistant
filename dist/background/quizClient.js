@@ -2,8 +2,10 @@ import { getServerLimits } from "../config/serverClient.js";
 import { describeFailure } from "./errorMessages.js";
 import { ServerApi } from "./serverApi.js";
 import { keepRecentTranscript } from "./transcriptLimit.js";
-// Starts a practice set. The server charges one AI action for the topics and
-// returns a quizSetId that covers up to five questions.
+/**
+ * Starts a practice set. The server charges one AI action for the topics and
+ * returns a quizSetId that covers up to five questions.
+ */
 async function fetchTopics(transcript) {
     const { maxTranscriptChars } = await getServerLimits();
     const result = await ServerApi.quizTopics(keepRecentTranscript(transcript, maxTranscriptChars));
