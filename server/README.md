@@ -14,12 +14,13 @@ extension uses it for every AI feature since step 4. Payments come later.
 
 In Postgres: users (id, Google subject, email, plan), sign-in sessions (only
 a SHA-256 of each session token, never the token), per-user daily
-usage counters (audio seconds, AI actions, estimated cost), the month's total
+usage counters (audio seconds, AI actions, board frames, estimated cost), the month's total
 estimated free-tier cost, and quiz sets (id, owner, creation time, questions
-used), and, after an account is deleted, that day's audio seconds and AI
-actions under a SHA-256 of the Google subject until the Israel day ends (see
-`DELETE /v1/account`). Audio and transcripts are processed per request and
-never written to the database, disk or logs. Logs contain the request method,
+used), and, after an account is deleted, that day's audio seconds, AI
+actions and board frames under a SHA-256 of the Google subject until the Israel day ends (see
+`DELETE /v1/account`). Audio, transcripts, board images and the text read
+from them are processed per request and never written to the database, disk
+or logs. Logs contain the request method,
 URL, status, response time, the client IP address (Fastify's default request
 log), the internal user id and per-call usage numbers (audio seconds, token
 counts, estimated cost), never request bodies, emails or headers.
@@ -54,15 +55,17 @@ TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
 |---|---|
 | `users` | `id` uuid PK, `google_sub` text unique (Google `sub`; `'dev'` for the dev token), `email` text null (updated at each sign-in), `plan` text default `'free'`, `created_at` |
 | `sessions` | `id` uuid PK, `user_id` (cascade delete), `token_hash` bytea unique (SHA-256, 32 bytes), `created_at`, `expires_at` |
-| `daily_usage` | PK (`user_id`, `day`), `day` = Israel calendar date, `audio_seconds` numeric(12,3), `ai_actions` int, `est_cost_usd` numeric(14,8) |
+| `daily_usage` | PK (`user_id`, `day`), `day` = Israel calendar date, `audio_seconds` numeric(12,3), `ai_actions` int, `board_frames` int (migration 004), `est_cost_usd` numeric(14,8) |
 | `monthly_spend` | `month` date PK (1st of the Israel month), `free_tier_cost_usd` numeric(14,8) |
 | `quiz_sets` | `id` uuid PK, `user_id`, `created_at`, `questions_used` int |
+| `deleted_account_usage` | PK (`google_sub_hash`, `day`), `audio_seconds`, `ai_actions`, `board_frames` (migration 004) |
 
 ### Quotas and the free-tier ceiling
 
 - Free plan, per user per Israel calendar day: `FREE_DAILY_AUDIO_MINUTES`
-  (60) of transcription and `FREE_DAILY_AI_ACTIONS` (15) AI actions. Both reset
-  at midnight `Asia/Jerusalem`.
+  (60) of transcription, `FREE_DAILY_AI_ACTIONS` (15) AI actions and
+  `FREE_DAILY_BOARD_FRAMES` (300) board frames (`/v1/board`; a separate
+  counter, not an AI action). All reset at midnight `Asia/Jerusalem`.
 - One AI action = one `/v1/ask`, one `/v1/summary`, or one quiz set
   (`/v1/quiz/topics` + up to 5 `/v1/quiz/question` within 2 hours).
 - Before each OpenAI call the server reserves the amount (audio seconds
@@ -93,6 +96,28 @@ daily quota, and prints `/v1/usage` at the end. It asks two quiz questions on
 different topics of one set: with `prompt_cache_key`, the second should show
 `cachedPromptTokens` > 0 in the `ai_usage` log line. Step 1b results are in
 `docs/server-plan.md`.
+
+### Board capture test (2.1.0 phase A)
+
+Sends a folder of real lecture screenshots to `POST /v1/board` and writes
+`board-test-report.md` into that folder (per image: size, latency,
+hasContent, kind, the full text, tokens, cost; plus totals and the projected
+cost per lecture hour at 1 frame/min). Only the totals are printed. With the
+server running (`npm run dev`, `DEV_AUTH_TOKEN` set in `.env`):
+
+```bash
+node --env-file=.env scripts/board-test.mjs ~/board-shots                  # sequence: previousText = last text
+node --env-file=.env scripts/board-test.mjs ~/board-shots --detail low     # compare image detail
+node --env-file=.env scripts/board-test.mjs ~/board-shots --no-previous    # every image on its own
+node --env-file=.env scripts/board-test.mjs ~/board-shots --accumulate     # previousText = all text so far
+```
+
+Images are sent in file-name order (numbers sort naturally), must be
+`.jpg/.jpeg/.png/.webp` and at most 600 KB (macOS: `sips -Z 1600 -s format
+jpeg -s formatOptions 80 in.png --out out.jpg`). Each image uses one board
+frame of the dev user's daily quota. Token usage and cost come from the
+response's `debug` field, which only the dev token gets; with `SMOKE_TOKEN`
+they show "n/a" (the server log's `ai_usage` lines still have them).
 
 ## Authentication
 
@@ -149,13 +174,17 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `DATABASE_POOL_MAX` | `10` | Max Postgres connections per instance. |
 | `FREE_DAILY_AUDIO_MINUTES` | `60` | Free plan: transcription minutes per Israel day. |
 | `FREE_DAILY_AI_ACTIONS` | `15` | Free plan: AI actions per Israel day. |
+| `FREE_DAILY_BOARD_FRAMES` | `300` | Free plan: board frames (`/v1/board`) per Israel day. Not AI actions. |
+| `BOARD_IMAGE_DETAIL` | `high` | OpenAI image detail for `/v1/board` (`low`, `high`, `auto`); `?detail=` overrides per request. |
+| `BOARD_REASONING_EFFORT` | `low` | `reasoning_effort` for `/v1/board` (`none`, `low`, `medium`, `high`). |
+| `BOARD_MAX_COMPLETION_TOKENS` | `2000` | Output-token limit (including reasoning) for `/v1/board`. |
 | `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
 | `RATE_LIMIT_PER_USER_PER_MINUTE` | `60` | Secured `/v1` requests per signed-in user per minute. |
 | `RATE_LIMIT_SIGN_IN_PER_IP_PER_MINUTE` | `20` | `POST /v1/auth/google` per client IP per minute. |
 | `RATE_LIMIT_UNAUTHENTICATED_PER_IP_PER_MINUTE` | `60` | Requests that fail authentication, per client IP per minute. |
 | `PROMPT_CACHE_KEY_ENABLED` | `true` | Send OpenAI a hashed per-user, per-feature `prompt_cache_key`. Set `false` if the model rejects it. |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Listen address (Render sets `PORT`). |
-| `CHAT_MODEL` | `gpt-6-luna` | Model for ask, summary and quiz. |
+| `CHAT_MODEL` | `gpt-6-luna` | Model for ask, summary, quiz and board capture (needs image input). |
 | `TRANSCRIBE_MODEL` | `gpt-transcribe` | Speech-to-text model. |
 | `MAX_TRANSCRIPT_CHARS` | `200000` | Transcript limit (~6 hours of Hebrew at a slow pace; less for fast speakers). |
 | `MAX_AUDIO_SECONDS` | `30` | Longest accepted audio chunk. |
@@ -176,22 +205,24 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `GET /v1/config` | — | `{ ok, limits: { maxTranscriptChars, maxQuestionChars, maxAudioSeconds } }` |
 | `POST /v1/auth/google` (public) | `{ idToken, nonce }` (token ≤ 4096 chars, JWT shape; nonce 16–128 base64url chars; body ≤ 8 KB) | `{ ok, sessionToken, expiresAt, email }` |
 | `POST /v1/auth/logout` | — | `{ ok }` (deletes the current session; dev token: just `ok`) |
-| `DELETE /v1/account` | — | `{ ok: true }`: deletes the user and (cascade) all sessions, daily usage rows and quiz sets. Today's audio seconds and AI actions are kept under the SHA-256 of the Google subject until midnight Israel time and given back if the same Google account signs in again that day, so deleting does not reset the daily quota. The monthly free-tier total is not per user and stays. Dev token: 400 `invalid_request`. |
+| `DELETE /v1/account` | — | `{ ok: true }`: deletes the user and (cascade) all sessions, daily usage rows and quiz sets. Today's audio seconds, AI actions and board frames are kept under the SHA-256 of the Google subject until midnight Israel time and given back if the same Google account signs in again that day, so deleting does not reset the daily quota. The monthly free-tier total is not per user and stays. Dev token: 400 `invalid_request`. |
 | `POST /v1/transcribe` | raw WAV, `Content-Type: audio/wav` (mono, 16-bit PCM) | `{ ok, text, seconds }` |
 | `POST /v1/ask` | `{ question, transcript }` | `{ ok, answer }` |
 | `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
 | `POST /v1/quiz/topics` | `{ transcript }` | `{ ok, enoughContent, topics?, quizSetId? }` (1 action; refunded when there are no topics) |
 | `POST /v1/quiz/question` | `{ quizSetId, transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` (not an action; max 5 per set, set valid 2 h) |
-| `GET /v1/usage` | — | `{ ok, plan, day, resetsAt, audio: { usedSeconds, limitSeconds }, aiActions: { used, limit }, freeTierPaused, freeTierResetsAt? }` |
+| `POST /v1/board[?detail=low\|high\|auto]` | `{ image, mimeType, previousText? }`: `image` plain base64 (no `data:` prefix), decoded ≤ 600 KB; `mimeType` `image/jpeg` \| `image/png` \| `image/webp`, must match the bytes; `previousText` ≤ 4000 chars | `{ ok, hasContent, kind: "slide" \| "whiteboard" \| "tablet" \| "other", text }` (1 board frame; refunded on failure or malformed model output). Text in the original language, math as LaTeX, `[unclear]` / `[unclear: …]` / `[Diagram: …]` markers, repeated slide headers/footers ignored; with `previousText`, only new content. The dev token also gets `debug: { model, detail, usage, costUsd, latencyMs }`. |
+| `GET /v1/usage` | — | `{ ok, plan, day, resetsAt, audio: { usedSeconds, limitSeconds }, aiActions: { used, limit }, boardFrames: { used, limit }, freeTierPaused, freeTierResetsAt? }` |
 
 | `errorKind` | HTTP | When |
 |---|---|---|
 | `unauthorized` | 401 | Missing, unknown or expired session token (and not the dev token) |
 | `invalid_google_token` | 401 | `/v1/auth/google`: the ID token failed verification (signature, issuer, audience, expiry, unverified email, nonce) |
 | `invalid_request` | 400 | Malformed body, missing or unknown fields |
-| `too_large` | 413 | Body over 1 MB, a field over its limit, audio chunk too long |
+| `too_large` | 413 | Body over 1 MB, a field over its limit, audio chunk too long, board image over 600 KB |
 | `unsupported_audio` | 400 | Not mono 16-bit PCM WAV |
-| `quota_exceeded` | 429 | Daily quota used up. Adds `quota: "audio" \| "ai_actions"` and `resetsAt` (next midnight, Israel time, ISO). |
+| `unsupported_image` | 400 | `/v1/board`: the image bytes are not the declared JPEG / PNG / WebP |
+| `quota_exceeded` | 429 | Daily quota used up. Adds `quota: "audio" \| "ai_actions" \| "board_frames"` and `resetsAt` (next midnight, Israel time, ISO). |
 | `rate_limited` | 429 | Too many requests (see "Rate limiting"). Adds `retryAfterSeconds`; the `Retry-After` header has the same value. |
 | `free_tier_paused` | 429 | Monthly free-tier budget spent. Adds `resetsAt` (1st of next month, Israel time). |
 | `quiz_set_invalid` | 409 | `quizSetId` unknown / another user's, expired, or all 5 questions used. Adds `reason: "not_found" \| "expired" \| "exhausted"`. |
@@ -287,13 +318,15 @@ src/
   ai.ts           provider interfaces (chat, transcription)
   openai.ts       OpenAI implementation of the providers
   prompts.ts      prompts for every feature (moved from the extension)
+  image.ts        board image checks (magic bytes)
   wav.ts          WAV header parsing / duration
   errors.ts       error response helpers
   routes/         auth (Google sign-in, logout), account deletion, transcribe,
-                  chat features (ask, summary, quiz), usage
+                  chat features (ask, summary, quiz), board capture, usage
 migrations/       plain SQL migrations, applied at startup
 test/             unit + route tests with fake providers, the in-memory store and a
                   locally generated "Google" key pair (no calls to Google);
                   db.integration.test.ts runs only with TEST_DATABASE_URL
 scripts/smoke.mjs manual end-to-end check with a real key
+scripts/board-test.mjs  board capture quality / cost test on a folder of screenshots
 ```

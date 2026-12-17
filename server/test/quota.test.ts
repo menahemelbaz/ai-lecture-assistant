@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
-import { AUTH, devUserId, makeApp, makeClock, makeFakeAi, makeWav } from "./helpers.js";
+import { AUTH, devUserId, makeApp, makeClock, makeFakeAi, makeWav, textOf } from "./helpers.js";
 
 const LECTURE = "היום נדבר על נגזרות ועל הקשר שלהן לשיפוע של פונקציה.";
 
@@ -27,7 +27,7 @@ const VALID_QUESTION = {
 function quizAi(topics: string[] = ["נגזרות", "שיפוע"]) {
     return makeFakeAi({
         chatText: (request) =>
-            request.messages[0].content.includes("extract the main general topics")
+            textOf(request.messages[0]).includes("extract the main general topics")
                 ? JSON.stringify({ topics })
                 : JSON.stringify(VALID_QUESTION),
     });
@@ -345,6 +345,7 @@ test("GET /v1/usage reports today's usage and limits, without costs", async () =
         resetsAt: NEXT_MIDNIGHT,
         audio: { usedSeconds: 30, limitSeconds: 3600 },
         aiActions: { used: 1, limit: 15 },
+        boardFrames: { used: 0, limit: 300 },
         freeTierPaused: false,
     });
 

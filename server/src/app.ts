@@ -17,6 +17,7 @@ import type { GoogleTokenVerifier } from "./google.js";
 import { QuotaService } from "./quota.js";
 import { FixedWindowLimiter, sendRateLimited } from "./rateLimit.js";
 import { accountRoutes } from "./routes/account.js";
+import { boardRoutes } from "./routes/board.js";
 import { googleSignInRoutes, logoutRoutes } from "./routes/auth.js";
 import { chatFeatureRoutes } from "./routes/chatFeatures.js";
 import { transcribeRoutes } from "./routes/transcribe.js";
@@ -164,6 +165,7 @@ export function buildApp({
         await secured.register(accountRoutes, deps);
         await secured.register(transcribeRoutes, deps);
         await secured.register(chatFeatureRoutes, deps);
+        await secured.register(boardRoutes, deps);
         await secured.register(usageRoutes, deps);
     });
 

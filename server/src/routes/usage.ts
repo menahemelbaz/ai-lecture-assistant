@@ -5,6 +5,7 @@
 // Response: { ok, plan, day, resetsAt,
 //             audio: { usedSeconds, limitSeconds },
 //             aiActions: { used, limit },
+//             boardFrames: { used, limit },
 //             freeTierPaused, freeTierResetsAt? }
 
 import type { FastifyInstance } from "fastify";

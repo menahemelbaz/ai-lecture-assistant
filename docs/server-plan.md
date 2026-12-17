@@ -123,7 +123,8 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | ✅ done, manual sign-in test passed Dec 10, 2026 |
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed Dec 12, 2026 |
 | 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | part A done; part B done (account deletion button, rate_limited handling, policy link, 2.0.0); store submission next |
-| later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture | — |
+| 2.1.0 A | Board capture phase A: `POST /v1/board`, `board_frames` quota (migration 004), `scripts/board-test.mjs` feasibility test (server only) | code done Dec 16, 2026 (branch `board-a-feasibility`); real-screenshot test Dec 17, 2026: 13/13 ok, prompt fixed (see the phase A section) |
+| later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test, board capture phase B (extension) | — |
 
 ### Step 1b checklist (first real run)
 
@@ -408,6 +409,127 @@ Extension only; no server changes.
 **Still to do:** store listing disclosures, Google consent screen to
 production, store submission (by Jan 1).
 
+## 2.1.0 board capture — Phase A
+
+Server only, a feasibility test: can `gpt-6-luna` read lecture boards
+(slides, handwritten whiteboards, often Hebrew + math, tablet writing) from
+one video frame well and cheaply enough? The extension is unchanged; phase B
+(frame capture in the extension, privacy policy, store disclosure) comes
+only if the test results are good.
+
+**Endpoint** (`server/src/routes/board.ts`): `POST /v1/board`, secured and
+rate-limited like every `/v1` route.
+
+- Body `{ image, mimeType, previousText? }`: `image` plain base64 (no `data:`
+  prefix), decoded ≤ 600 KB (`limits.maxBoardImageBytes`; the route's
+  `bodyLimit` allows for base64 overhead); `mimeType` `image/jpeg` |
+  `image/png` | `image/webp`, checked against the magic bytes
+  (`server/src/image.ts`); `previousText` ≤ 4000 chars.
+- Errors: 400 `invalid_request` (missing / unknown fields, unsupported
+  mimeType, not base64), 400 `unsupported_image` (bytes ≠ declared type), 413
+  `too_large` (image or previousText over the limit); quota, rate and
+  upstream errors as elsewhere.
+- Optional `?detail=low|high|auto` overrides `BOARD_IMAGE_DETAIL` (for the
+  test script).
+- Model: the chat model with image input (`ChatMessage.content` now also
+  accepts content parts: text + `image_url` with a data: URL and `detail`;
+  text features unchanged). JSON mode, `prompt_cache_key` per user +
+  "board", static system prompt first.
+- Response `{ ok, hasContent, kind: "slide" | "whiteboard" | "tablet" |
+  "other", text }`, normalized (unknown kind → other; no content → empty
+  text). Malformed output → 502 `upstream_failed`, frame refunded (the
+  billed cost still counts). The dev token also gets `debug` (model,
+  detail, token usage, cost, latency) for the test script.
+- Prompt (`buildBoardMessages`): original language, never translate; math in
+  LaTeX; keep structure and RTL reading order; ignore people, room, player
+  UI, captions, watermarks, webcam overlays; never guess (`[unclear]`);
+  diagrams as `[Diagram: ...]`; with previousText only new content.
+  Since the Dec 17 test also: never substitute a plausible word, number or
+  symbol (handwriting, Hebrew); partial words keep the visible letters
+  (`פותר[unclear]`); no correcting or completing; digits vs similar letters
+  (5/S, 0/O, 1/l); unreadable regions get a marker
+  (`[unclear: body text not readable]`), nothing readable → hasContent
+  false; repeated slide furniture (course / lecturer / copyright headers and
+  footers, slide numbers, logos, watermarks) ignored, slide titles kept.
+  The system prompt stays static.
+- Never stored or logged: the image or the extracted text. The `ai_usage`
+  log line has image bytes, mimeType, detail, previousText length, kind,
+  hasContent, text length, token usage, cost and latency.
+
+**Quota:** a separate daily counter `board_frames` (migration
+`004_board_frames.sql` adds it to `daily_usage` and to
+`deleted_account_usage`; account deletion keeps and restores it like the other
+counters). `FREE_DAILY_BOARD_FRAMES` = 300 (5 hours at 1 frame/min). A board
+frame is NOT an AI action. Reserve 1 before the call, refund on failure;
+`quota_exceeded` has `quota: "board_frames"`. The cost goes into `est_cost_usd`
+and the monthly free-tier spend. `GET /v1/usage` adds `boardFrames: { used,
+limit }`.
+
+**Config** (env, defaults): `FREE_DAILY_BOARD_FRAMES` 300,
+`BOARD_IMAGE_DETAIL` high, `BOARD_REASONING_EFFORT` low,
+`BOARD_MAX_COMPLETION_TOKENS` 2000. Not in `render.yaml` (code defaults apply,
+like the other limits).
+
+**Test script:** `server/scripts/board-test.mjs <folder> [--detail
+low|high|auto] [--no-previous | --accumulate]` (usage in `server/README.md`).
+Writes `board-test-report.md` into the image folder.
+
+**Test results (Dec 17, 2026, owner):** `scripts/board-test.mjs` on 13 real
+screenshots, detail `high`, 1280 px JPEG q80, reasoning effort `low`.
+
+- 13/13 succeeded. The 2 frames without a board correctly returned
+  `hasContent=false`. English slides, LaTeX and code were clean.
+- Cost ≈ $0.0004 per frame (≈ $0.00023 for an empty frame), ≈ $0.023 per
+  lecture hour at 1 frame/min. Average latency 3.8 s.
+
+**Findings and prompt fixes (Dec 17, `buildBoardMessages` in
+`server/src/prompts.ts`; tests in `server/test/board.test.ts`):**
+
+1. Hebrew handwriting: the title "פותרים את הבעיה מהשורש - mode 53" came
+   back as "פותחים את הקופסה מהשורש - mode S3": an unsure word was replaced
+   by a different, plausible-looking one, and a digit was read as a letter.
+   Fix: never substitute a plausible word / number / symbol; keep the
+   visible letters and mark the rest `[unclear]` (e.g. `פותר[unclear]`); do
+   not correct, complete or translate; tell digits from similar letters
+   (5/S, 0/O, 1/l, 2/Z, 8/B).
+2. A very low-quality video frame returned only the slide title; the
+   unreadable body was dropped silently. Fix: a region that clearly holds
+   text or math that cannot be read gets a marker such as
+   `[unclear: body text not readable]`; if nothing is readable,
+   `hasContent=false` as before.
+3. A repeated slide footer ("Parameterized Algorithms © <lecturer>") was
+   extracted as content; in a lecture it would be appended to the transcript
+   again and again. Fix: ignore repeated slide furniture (headers / footers
+   with course name, lecturer name, copyright; slide / page numbers;
+   university / course logos; watermarks). Slide titles and real content stay.
+
+Not yet re-run on the same screenshots after the fix (owner).
+
+**Decisions (Dec 17, 2026):**
+
+- Keep `BOARD_IMAGE_DETAIL=high`, `BOARD_REASONING_EFFORT=low`,
+  `FREE_DAILY_BOARD_FRAMES=300`.
+- Tablet writing is not yet tested.
+
+**Open questions:**
+
+- [x] Cost per frame and per lecture hour at 1 frame/min; latency (above).
+- [x] Does it ignore the lecturer and player UI? Yes on the no-board frames.
+- [ ] Hebrew handwriting after the prompt fix (re-run the test).
+- [ ] Tablet writing.
+- [ ] Does previousText suppress repeats (same board, lecturer in front)?
+- [ ] `high` vs `low` detail and `none` / `medium` reasoning (only if the
+  re-run still shows quality problems).
+
+**For phase B (extension):**
+
+- Restrict or remove the client `?detail` override (it exists only for the
+  test script).
+- Decide the frame resolution and JPEG quality; the frame must stay under
+  600 KB (the test used 1280 px, q80).
+- Update `PRIVACY.md` (board frames sent to the server and OpenAI, not
+  stored).
+
 ## Things the owner does (outside the code)
 
 - OpenAI: a dedicated project for the server, its own API key, a budget alert.
@@ -425,7 +547,7 @@ production, store submission (by Jan 1).
 ## Related
 
 - `server/README.md`: running the server, API reference, error kinds.
-- Board capture (planned after launch): frames from the existing tabCapture
+- Board capture (phase A server code done, see "2.1.0 board capture — Phase A"; phase B in the extension): frames from the existing tabCapture
   stream, change detection, ≤ 1 frame/minute, sent via the server to
   `gpt-6-luna` (accepts images), appended to the transcript as
   `[Board 12:30] ...`; counts toward the quota; must be disclosed in the

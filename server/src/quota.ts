@@ -92,7 +92,7 @@ export class QuotaService {
         const now = this.now();
         const day = israelDay(now);
         const limits = this.limitsFor(user);
-        const limit = counter === "audio_seconds" ? limits.dailyAudioSeconds : limits.dailyAiActions;
+        const limit = dailyLimit(limits, counter);
 
         const reserved = await this.store.reserve(user.id, day, counter, amount, limit);
 
@@ -196,22 +196,49 @@ export class QuotaService {
                 used: used.aiActions,
                 limit: limits.dailyAiActions,
             },
+            boardFrames: {
+                used: used.boardFrames,
+                limit: limits.dailyBoardFrames,
+            },
             freeTierPaused: pausedUntil !== null,
             ...(pausedUntil ? { freeTierResetsAt: pausedUntil.toISOString() } : {}),
         };
     }
 }
 
+function dailyLimit(limits: PlanLimits, counter: UsageCounter): number {
+    switch (counter) {
+        case "audio_seconds":
+            return limits.dailyAudioSeconds;
+        case "ai_actions":
+            return limits.dailyAiActions;
+        case "board_frames":
+            return limits.dailyBoardFrames;
+    }
+}
+
+// `quota` in the quota_exceeded body, and the message, per counter.
+const QUOTA_EXCEEDED: Record<UsageCounter, { quota: string; message: string }> = {
+    audio_seconds: {
+        quota: "audio",
+        message: "Today's transcription minutes are used up. They reset at midnight Israel time.",
+    },
+    ai_actions: {
+        quota: "ai_actions",
+        message: "Today's AI actions are used up. They reset at midnight Israel time.",
+    },
+    board_frames: {
+        quota: "board_frames",
+        message: "Today's board captures are used up. They reset at midnight Israel time.",
+    },
+};
+
 export function sendQuotaExceeded(
     reply: FastifyReply,
     counter: UsageCounter,
     resetsAt: Date
 ): FastifyReply {
-    const quota = counter === "audio_seconds" ? "audio" : "ai_actions";
-    const message =
-        quota === "audio"
-            ? "Today's transcription minutes are used up. They reset at midnight Israel time."
-            : "Today's AI actions are used up. They reset at midnight Israel time.";
+    const { quota, message } = QUOTA_EXCEEDED[counter];
 
     return sendError(reply, 429, "quota_exceeded", message, {
         quota,

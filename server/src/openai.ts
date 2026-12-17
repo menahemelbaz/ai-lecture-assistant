@@ -90,6 +90,8 @@ export function createOpenAiChatProvider(
         async complete(request: ChatRequest) {
             const body: Record<string, unknown> = {
                 model,
+                // ChatMessage already uses OpenAI's shape for both string
+                // content and content parts (text + image_url), so it is sent as is.
                 messages: request.messages,
                 reasoning_effort: request.reasoningEffort,
                 max_completion_tokens: request.maxCompletionTokens,

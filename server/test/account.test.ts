@@ -147,3 +147,18 @@ test("the dev-token user cannot be deleted", async () => {
     assert.equal(res.json().errorKind, "invalid_request");
     assert.equal(store.users.has("dev"), true);
 });
+
+test("board frames used today survive deleting the account and signing in again", async () => {
+    const { store, clock, app } = setup({ FREE_DAILY_BOARD_FRAMES: "300" });
+    let headers = await signIn(app, clock);
+    const userId = store.users.get("109876543210")!.id;
+    assert.equal(await store.reserve(userId, "2026-12-12", "board_frames", 7, 300), true);
+
+    await deleteAccount(app, headers);
+    const [kept] = store.deletedUsage.values();
+    assert.equal(kept.boardFrames, 7);
+
+    headers = await signIn(app, clock);
+    assert.deepEqual((await usage(app, headers)).json().boardFrames, { used: 7, limit: 300 });
+    assert.equal(store.deletedUsage.size, 0);
+});

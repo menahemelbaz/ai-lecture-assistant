@@ -3,6 +3,8 @@
 // Every limit that protects the OpenAI bill lives here so it can be tuned on
 // the hosting platform without a code change or an extension release.
 
+import type { ImageDetail } from "./ai.js";
+
 export interface ReasoningSettings {
     // Passed to OpenAI as `reasoning_effort`. Low effort keeps answers fast and
     // avoids paying for reasoning tokens the features don't need.
@@ -19,6 +21,8 @@ export type PlanName = "free";
 export interface PlanLimits {
     dailyAudioSeconds: number;
     dailyAiActions: number;
+    // Board capture frames (POST /v1/board). Not AI actions: a separate counter.
+    dailyBoardFrames: number;
     // Free plans share the monthly free-tier budget and pause when it is spent.
     countsTowardFreeTierBudget: boolean;
 }
@@ -84,6 +88,12 @@ export interface ServerConfig {
         summary: ReasoningSettings;
         quizTopics: ReasoningSettings;
         quizQuestion: ReasoningSettings;
+        board: ReasoningSettings;
+    };
+    board: {
+        // Default image detail for POST /v1/board; ?detail= overrides it
+        // (used by scripts/board-test.mjs to compare quality and cost).
+        imageDetail: ImageDetail;
     };
     limits: {
         // Whole JSON request body, checked before parsing.
@@ -99,6 +109,10 @@ export interface ServerConfig {
         // One audio chunk. 30 s of 16 kHz mono 16-bit PCM is ~960 KB.
         maxAudioBytes: number;
         maxAudioSeconds: number;
+        // POST /v1/board: decoded image size, and the text of earlier frames
+        // sent so the model returns only what is new.
+        maxBoardImageBytes: number;
+        maxBoardPreviousTextChars: number;
         // POST /v1/auth/google. Google ID tokens are ~1-1.5 KB.
         maxAuthBodyBytes: number;
         maxIdTokenChars: number;
@@ -183,6 +197,25 @@ function readDatabaseSsl(env: NodeJS.ProcessEnv): ServerConfig["database"]["ssl"
     throw new Error(`DATABASE_SSL must be true, false or no-verify, got "${env.DATABASE_SSL}".`);
 }
 
+function readChoice<T extends string>(
+    env: NodeJS.ProcessEnv,
+    name: string,
+    choices: readonly T[],
+    fallback: T
+): T {
+    const raw = env[name]?.trim().toLowerCase();
+
+    if (raw === undefined || raw === "") {
+        return fallback;
+    }
+
+    if (!(choices as readonly string[]).includes(raw)) {
+        throw new Error(`${name} must be one of ${choices.join(", ")}, got "${env[name]}".`);
+    }
+
+    return raw as T;
+}
+
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {
     const value = env[name]?.trim();
 
@@ -219,6 +252,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
             free: {
                 dailyAudioSeconds: readInt(env, "FREE_DAILY_AUDIO_MINUTES", 60) * 60,
                 dailyAiActions: readInt(env, "FREE_DAILY_AI_ACTIONS", 15),
+                dailyBoardFrames: readInt(env, "FREE_DAILY_BOARD_FRAMES", 300),
                 countsTowardFreeTierBudget: true,
             },
         },
@@ -250,6 +284,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
             summary: { effort: "low", maxCompletionTokens: 6000 },
             quizTopics: { effort: "none", maxCompletionTokens: 600 },
             quizQuestion: { effort: "low", maxCompletionTokens: 2000 },
+            board: {
+                effort: readChoice(
+                    env,
+                    "BOARD_REASONING_EFFORT",
+                    ["none", "low", "medium", "high"] as const,
+                    "low"
+                ),
+                maxCompletionTokens: readInt(env, "BOARD_MAX_COMPLETION_TOKENS", 2000),
+            },
+        },
+        board: {
+            imageDetail: readChoice(env, "BOARD_IMAGE_DETAIL", ["low", "high", "auto"] as const, "high"),
         },
         limits: {
             maxJsonBodyBytes: 1024 * 1024,
@@ -260,6 +306,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
             maxPreviousQuestionChars: 1000,
             maxAudioBytes: 1024 * 1024,
             maxAudioSeconds: readInt(env, "MAX_AUDIO_SECONDS", 30),
+            maxBoardImageBytes: 600 * 1024,
+            maxBoardPreviousTextChars: 4000,
             maxAuthBodyBytes: 8 * 1024,
             maxIdTokenChars: 4096,
             minNonceChars: 16,

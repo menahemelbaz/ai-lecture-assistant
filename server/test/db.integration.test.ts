@@ -28,7 +28,12 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
 
     test("migrations apply cleanly, and a second run applies nothing", async () => {
         const first = await runMigrations(pool!);
-        assert.deepEqual(first, ["001_initial.sql", "002_sessions.sql", "003_deleted_account_usage.sql"]);
+        assert.deepEqual(first, [
+            "001_initial.sql",
+            "002_sessions.sql",
+            "003_deleted_account_usage.sql",
+            "004_board_frames.sql",
+        ]);
 
         const second = await runMigrations(pool!);
         assert.deepEqual(second, []);
@@ -277,7 +282,11 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
             store!.restoreDeletedUsage(user.id, "google-delete", day),
         ]);
 
-        assert.deepEqual(await store!.getDailyUsage(user.id, day), { audioSeconds: 12.5, aiActions: 3 });
+        assert.deepEqual(await store!.getDailyUsage(user.id, day), {
+            audioSeconds: 12.5,
+            aiActions: 3,
+            boardFrames: 0,
+        });
         const { rows } = await pool!.query("SELECT count(*) FROM deleted_account_usage");
         assert.equal(Number(rows[0].count), 0);
 
@@ -286,8 +295,87 @@ describe("Postgres store", { skip: !url && "TEST_DATABASE_URL is not set" }, () 
         await store!.deleteUser(user.id, day);
         const again = await store!.upsertGoogleUser("google-delete", "d@example.com");
         await store!.restoreDeletedUsage(again.id, "google-delete", "2026-12-13");
-        assert.deepEqual(await store!.getDailyUsage(again.id, "2026-12-13"), { audioSeconds: 0, aiActions: 0 });
+        assert.deepEqual(await store!.getDailyUsage(again.id, "2026-12-13"), {
+            audioSeconds: 0,
+            aiActions: 0,
+            boardFrames: 0,
+        });
         const left = await pool!.query("SELECT count(*) FROM deleted_account_usage");
         assert.equal(Number(left.rows[0].count), 0);
+    });
+    test("migration 004: board_frames defaults to 0 and cannot go negative", async () => {
+        const user = await store!.findOrCreateUser("board-columns");
+        await store!.reserve(user.id, "2026-12-16", "ai_actions", 1, 15);
+
+        const { rows } = await pool!.query(
+            "SELECT board_frames FROM daily_usage WHERE user_id = $1 AND day = '2026-12-16'",
+            [user.id]
+        );
+        assert.equal(rows[0].board_frames, 0);
+
+        await assert.rejects(
+            pool!.query(
+                "UPDATE daily_usage SET board_frames = -1 WHERE user_id = $1",
+                [user.id]
+            )
+        );
+        await assert.rejects(
+            pool!.query(
+                "INSERT INTO deleted_account_usage (google_sub_hash, day, board_frames) VALUES ($1, '2026-12-16', -1)",
+                [hash()]
+            )
+        );
+        const kept = await pool!.query(
+            "INSERT INTO deleted_account_usage (google_sub_hash, day) VALUES ($1, '2026-12-01') RETURNING board_frames",
+            [hash()]
+        );
+        assert.equal(kept.rows[0].board_frames, 0);
+    });
+
+    test("board_frames: parallel reservations stay within the limit; refund", async () => {
+        const user = await store!.findOrCreateUser("board-frames");
+        const day = "2026-12-16";
+
+        const results = await Promise.all(
+            Array.from({ length: 12 }, () => store!.reserve(user.id, day, "board_frames", 1, 10))
+        );
+        assert.equal(results.filter(Boolean).length, 10);
+
+        await store!.refund(user.id, day, "board_frames", 1);
+        assert.deepEqual(await store!.getDailyUsage(user.id, day), {
+            audioSeconds: 0,
+            aiActions: 0,
+            boardFrames: 9,
+        });
+    });
+
+    test("board_frames are kept on account deletion and restored on the same day", async () => {
+        const day = "2026-12-16";
+        const user = await store!.upsertGoogleUser("google-board", "b@example.com");
+        await store!.reserve(user.id, day, "board_frames", 40, 300);
+
+        assert.equal(await store!.deleteUser(user.id, day), true);
+        const kept = await pool!.query(
+            "SELECT audio_seconds, ai_actions, board_frames FROM deleted_account_usage WHERE google_sub_hash = $1",
+            [createHash("sha256").update("google-board").digest()]
+        );
+        assert.equal(kept.rows.length, 1);
+        assert.equal(kept.rows[0].board_frames, 40);
+        assert.equal(kept.rows[0].ai_actions, 0);
+
+        const again = await store!.upsertGoogleUser("google-board", "b@example.com");
+        await store!.reserve(again.id, day, "board_frames", 2, 300);
+        await store!.restoreDeletedUsage(again.id, "google-board", day);
+        assert.deepEqual(await store!.getDailyUsage(again.id, day), {
+            audioSeconds: 0,
+            aiActions: 0,
+            boardFrames: 42,
+        });
+
+        // A second deletion the same day keeps the larger count, not the sum.
+        await store!.deleteUser(again.id, day);
+        const third = await store!.upsertGoogleUser("google-board", "b@example.com");
+        await store!.restoreDeletedUsage(third.id, "google-board", day);
+        assert.equal((await store!.getDailyUsage(third.id, day)).boardFrames, 42);
     });
 });

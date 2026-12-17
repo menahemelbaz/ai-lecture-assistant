@@ -12,6 +12,12 @@ import {
     type UsageStore,
 } from "./store.js";
 
+const COUNTER_FIELD: Record<UsageCounter, keyof DailyUsage> = {
+    audio_seconds: "audioSeconds",
+    ai_actions: "aiActions",
+    board_frames: "boardFrames",
+};
+
 interface DailyRow extends DailyUsage {
     estCostUsd: number;
 }
@@ -43,7 +49,7 @@ export class MemoryUsageStore implements UsageStore {
         let row = this.daily.get(key);
 
         if (!row) {
-            row = { audioSeconds: 0, aiActions: 0, estCostUsd: 0 };
+            row = { audioSeconds: 0, aiActions: 0, boardFrames: 0, estCostUsd: 0 };
             this.daily.set(key, row);
         }
 
@@ -107,12 +113,13 @@ export class MemoryUsageStore implements UsageStore {
         const [googleSub] = entry;
         const today = this.daily.get(`${userId}|${day}`);
 
-        if (today && (today.audioSeconds > 0 || today.aiActions > 0)) {
+        if (today && (today.audioSeconds > 0 || today.aiActions > 0 || today.boardFrames > 0)) {
             const key = `${googleSubHash(googleSub).toString("hex")}|${day}`;
             const kept = this.deletedUsage.get(key);
             this.deletedUsage.set(key, {
                 audioSeconds: Math.max(kept?.audioSeconds ?? 0, today.audioSeconds),
                 aiActions: Math.max(kept?.aiActions ?? 0, today.aiActions),
+                boardFrames: Math.max(kept?.boardFrames ?? 0, today.boardFrames),
             });
         }
 
@@ -154,6 +161,7 @@ export class MemoryUsageStore implements UsageStore {
             const row = this.dailyRow(userId, day);
             row.audioSeconds += kept.audioSeconds;
             row.aiActions += kept.aiActions;
+            row.boardFrames += kept.boardFrames;
         }
     }
 
@@ -174,7 +182,7 @@ export class MemoryUsageStore implements UsageStore {
         limit: number
     ): Promise<boolean> {
         const row = this.dailyRow(userId, day);
-        const field = counter === "audio_seconds" ? "audioSeconds" : "aiActions";
+        const field = COUNTER_FIELD[counter];
 
         if (row[field] + amount > limit) {
             return false;
@@ -186,13 +194,17 @@ export class MemoryUsageStore implements UsageStore {
 
     async refund(userId: string, day: string, counter: UsageCounter, amount: number): Promise<void> {
         const row = this.dailyRow(userId, day);
-        const field = counter === "audio_seconds" ? "audioSeconds" : "aiActions";
+        const field = COUNTER_FIELD[counter];
         row[field] = Math.max(0, row[field] - amount);
     }
 
     async getDailyUsage(userId: string, day: string): Promise<DailyUsage> {
         const row = this.daily.get(`${userId}|${day}`);
-        return { audioSeconds: row?.audioSeconds ?? 0, aiActions: row?.aiActions ?? 0 };
+        return {
+            audioSeconds: row?.audioSeconds ?? 0,
+            aiActions: row?.aiActions ?? 0,
+            boardFrames: row?.boardFrames ?? 0,
+        };
     }
 
     async getFreeTierSpend(month: string): Promise<number> {

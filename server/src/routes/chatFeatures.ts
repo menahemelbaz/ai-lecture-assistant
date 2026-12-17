@@ -18,11 +18,10 @@
 // Size limits come from JSON schemas: a field over its limit is rejected with
 // 413 / too_large before any OpenAI call (see the error handler in app.ts).
 
-import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AiErrorKind, ChatMessage } from "../ai.js";
 import type { ReasoningSettings } from "../config.js";
-import { userOf, type RouteDeps } from "./types.js";
+import { promptCacheKey, userOf, type RouteDeps } from "./types.js";
 import { sendAiError, sendError } from "../errors.js";
 import { chatCostUsd, type QuotaUser, type Reservation } from "../quota.js";
 import {
@@ -104,16 +103,9 @@ export async function chatFeatureRoutes(
         maxLength: limits.maxTranscriptChars,
     } as const;
 
-    // OpenAI routes requests with the same prompt_cache_key together, which
-    // makes cache hits on the shared transcript prefix much more likely. The
-    // key is a hash, so no user id leaves the server.
-    function cacheKeyFor(user: QuotaUser, feature: Feature): string | undefined {
-        if (!config.promptCacheKeyEnabled) {
-            return undefined;
-        }
-
-        return createHash("sha256").update(`${user.id}:${feature}`).digest("hex").slice(0, 32);
-    }
+    // Same key per user and feature: cache hits on the shared transcript prefix.
+    const cacheKeyFor = (user: QuotaUser, feature: Feature) =>
+        promptCacheKey(config, user.id, feature);
 
     // Runs one chat completion, records its estimated cost and logs its token
     // usage. Sends nothing: on failure the caller refunds, then sends.
