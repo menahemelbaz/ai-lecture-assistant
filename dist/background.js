@@ -9,6 +9,7 @@ import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
 import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
+import { isBoardCaptureEnabled, isBoardDebugFramesEnabled, MAX_BOARD_UI_RECTS, } from "./config/board.js";
 /**
  * Consent to sending lecture data through the extension's server. Written by
  * the options page (src/options/options.ts uses the same key).
@@ -96,6 +97,41 @@ async function updateSilenceNotice(silent, lectureSessionId) {
     catch {
         // The page may be reloading; the notice is only a hint.
     }
+}
+function isFiniteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value);
+}
+function isViewportRect(value) {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const rect = value;
+    return ([rect.x, rect.y, rect.width, rect.height].every(isFiniteNumber) &&
+        rect.width >= 0 &&
+        rect.height >= 0);
+}
+/** Accepts a page state only with the expected fields and finite numbers. */
+function isBoardPageState(value) {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const state = value;
+    return (isViewportRect(state.rect) &&
+        [
+            state.visibleFraction,
+            state.innerWidth,
+            state.innerHeight,
+            state.devicePixelRatio,
+            state.currentTime,
+            state.playbackRate,
+        ].every(isFiniteNumber) &&
+        state.innerWidth > 0 &&
+        state.innerHeight > 0 &&
+        typeof state.paused === "boolean" &&
+        Array.isArray(state.uiRects) &&
+        state.uiRects.length <= MAX_BOARD_UI_RECTS &&
+        state.uiRects.every((ui) => isViewportRect(ui) && (ui.kind === "panel" || ui.kind === "control")) &&
+        typeof state.visibilityState === "string");
 }
 /** Ends capture, deletes the lecture data and removes the UI from the tab. */
 async function stopCaptureInTab(tabId) {
@@ -216,14 +252,26 @@ async function getTranscriptForTab(requesterTabId) {
     }
     return TranscriptStore.getFullTranscript();
 }
+/**
+ * Board capture: one final line telling the model what is on screen now, so
+ * "this" or "the formula below" can be resolved. Sent with the request only,
+ * never stored in the transcript.
+ */
+function describeOnScreen(onScreen) {
+    const now = TranscriptStore.formatVideoTime(onScreen.videoTime);
+    return onScreen.boardVideoTime === null
+        ? `[On screen now at video time ${now}]`
+        : `[On screen now at video time ${now}: Board ${TranscriptStore.formatVideoTime(onScreen.boardVideoTime)}]`;
+}
 const LECTURE_CHANGED_RESPONSE = {
     ok: false,
     error: "The lecture changed while this was being prepared. Please try again.",
 };
 /**
  * Runs a request that covers the lecture up to now: transcribes the audio
- * still buffered, then calls `run` with the tab's transcript (null when the
- * tab owns no session). The result is dropped if the lecture changed in the
+ * still buffered and reads the board on screen, then calls `run` with the
+ * tab's transcript (null when the tab owns no session), plus a final
+ * "[On screen now ...]" line while board capture is active. The result is dropped if the lecture changed in the
  * meantime, so an answer about one lecture never reaches another.
  */
 async function runWithLatestTranscript(tabId, run) {
@@ -233,13 +281,15 @@ async function runWithLatestTranscript(tabId, run) {
     return await runLongTask(async () => {
         const ownsSession = tabId !== undefined && tabId === TranscriptStore.getActiveTabId();
         const lectureSessionId = TranscriptStore.getCurrentSessionId();
+        let onScreen = null;
         if (ownsSession) {
-            await TabCaptureController.flushPendingAudio();
+            onScreen = await TabCaptureController.flushPendingAudio();
             if (TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
                 return LECTURE_CHANGED_RESPONSE;
             }
         }
-        const response = await run(await getTranscriptForTab(tabId));
+        const transcript = await getTranscriptForTab(tabId);
+        const response = await run(transcript && onScreen ? `${transcript}\n\n${describeOnScreen(onScreen)}` : transcript);
         if (ownsSession && TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
             return LECTURE_CHANGED_RESPONSE;
         }
@@ -335,13 +385,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 };
             }
             await CaptureErrorState.clearShownError();
-            return await RecordingController.resumeRecordingForTab(tabId, lectureContext, {
+            const response = await RecordingController.resumeRecordingForTab(tabId, lectureContext, {
                 confirmNewSession: msg.confirmNewSession === true,
                 resumeOnly: msg.resumeOnly === true,
                 videoStartedAt: typeof msg.videoStartedAt === "number" && Number.isFinite(msg.videoStartedAt)
                     ? msg.videoStartedAt
                     : Date.now(),
             });
+            // Tells the page to report the video's state for board capture.
+            if (response.ok && !response.requiresSessionConfirmation) {
+                response.boardCapture = await isBoardCaptureEnabled();
+                response.boardDebugFrames = response.boardCapture && (await isBoardDebugFramesEnabled());
+            }
+            return response;
+        }
+        // Board capture: the recorded video's position and playback, from the
+        // top frame of the tab that owns the current lecture session. A
+        // snapshot also takes the board before one of our panels opens.
+        if (msg && (msg.type === "BOARD_STATE" || msg.type === "BOARD_SNAPSHOT")) {
+            const tabId = sender.tab?.id;
+            const lectureSessionId = TranscriptStore.getCurrentSessionId();
+            if (tabId === undefined ||
+                sender.frameId !== 0 ||
+                tabId !== TranscriptStore.getActiveTabId() ||
+                lectureSessionId === null ||
+                !isBoardPageState(msg.boardState) ||
+                !(await RecordingController.isActiveRecordingTab(tabId)) ||
+                !(await isBoardCaptureEnabled())) {
+                return { ok: false, error: "Not accepted" };
+            }
+            if (msg.type === "BOARD_SNAPSHOT") {
+                await TabCaptureController.takeBoardSnapshot(msg.boardState, lectureSessionId);
+            }
+            else {
+                await TabCaptureController.forwardBoardState(msg.boardState, lectureSessionId);
+            }
+            return { ok: true };
         }
         if (msg && msg.type === "STOP_RECORDING") {
             return await RecordingController.pauseRecording();
@@ -355,6 +434,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             }
             await CaptureErrorState.clearShownError();
             await TranscriptStore.appendTranscript(msg.text ?? "", msg.lectureSessionId);
+            return { ok: true };
+        }
+        // Text read from the slide or board, tagged with its lecture session;
+        // appendBoardText rejects it if that session is over. Board results
+        // never change the capture error state.
+        if (msg && msg.type === "BOARD_TEXT") {
+            if (!isFromOffscreenDocument(sender)) {
+                return { ok: false, error: "Not allowed" };
+            }
+            if (typeof msg.text === "string" && isFiniteNumber(msg.videoTime)) {
+                await TranscriptStore.appendBoardText(msg.text, msg.videoTime, msg.lectureSessionId);
+            }
             return { ok: true };
         }
         if (msg && msg.type === "TRANSCRIPTION_ERROR") {

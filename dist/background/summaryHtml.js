@@ -87,13 +87,16 @@ export function buildSummaryHtml(summary) {
     <meta charset="UTF-8" />
     <title>AI Lecture Assistant</title>
     <style>
-      @page { margin: 20mm 16mm; }
+      /* Top and bottom page margins are 0 so Chrome has no room for its own
+         header and footer (date, title, URL, page number). The vertical gap
+         comes from the .page-gap rows below instead. */
+      @page { margin: 0 16mm; }
 
       * { box-sizing: border-box; }
 
       body {
         margin: 0;
-        padding: 32px 36px;
+        padding: 0 36px;
         font-family: "Assistant", "Rubik", -apple-system, BlinkMacSystemFont,
           "Segoe UI", Arial, sans-serif;
         font-size: 15px;
@@ -103,17 +106,35 @@ export function buildSummaryHtml(summary) {
         print-color-adjust: exact;
       }
 
+      /* Single-column layout table: Chrome repeats <thead> and <tfoot> on
+         every printed page, so their empty rows give each page a top and
+         bottom gap. It adds no borders or spacing of its own. */
+      .page {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        border-spacing: 0;
+      }
+
+      .page td {
+        padding: 0;
+        border: 0;
+      }
+
+      .page-gap { height: 20mm; }
+
       .doc {
         max-width: 760px;
         margin: 0 auto;
       }
 
       .eyebrow {
-        font-size: 12px;
+        font-size: 20px;
         font-weight: 600;
-        letter-spacing: 0.5px;
+        line-height: 1.3;
+        letter-spacing: 0.8px;
         color: #e97616;
-        margin-bottom: 6px;
+        margin-bottom: 10px;
       }
 
       .rule {
@@ -188,13 +209,23 @@ export function buildSummaryHtml(summary) {
     </style>
   </head>
   <body>
-   <div class="doc">
-  <div class="eyebrow">AI Lecture Assistant</div>
-  <div class="rule"></div>
-  <main class="summary-content" dir="auto">
-    ${body}
-  </main>
-</div>
+    <table class="page" role="presentation">
+      <thead><tr><td class="page-gap"></td></tr></thead>
+      <tfoot><tr><td class="page-gap"></td></tr></tfoot>
+      <tbody>
+        <tr>
+          <td>
+            <div class="doc">
+              <div class="eyebrow">AI Lecture Assistant</div>
+              <div class="rule"></div>
+              <main class="summary-content" dir="auto">
+                ${body}
+              </main>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
   </body>
 </html>`;
 }

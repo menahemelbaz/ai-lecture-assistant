@@ -2,6 +2,7 @@ import { type BufferedAudioPacket } from "./wavEncoder.js";
 import { StreamUploader } from "./streamUploader.js";
 import { measureSilence, type SilenceMeasurement } from "./silenceDetector.js";
 import { sendToBackground } from "./backgroundMessages.js";
+import { BoardWatcher } from "./boardWatcher.js";
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -23,6 +24,15 @@ const FLUSH_WAIT_MS = 5000;
  * sound arrives. About 60 s: two full packets, each just under 30 s.
  */
 const SILENCE_NOTICE_SECONDS = 55;
+
+/**
+ * Board capture video: the tab at its real pixel size (Chrome otherwise may
+ * deliver a small default), at a low frame rate since only still pictures are
+ * read.
+ */
+const BOARD_VIDEO_MAX_WIDTH = 3840;
+const BOARD_VIDEO_MAX_HEIGHT = 2160;
+const BOARD_VIDEO_MAX_FRAME_RATE = 2;
 
 /** Extends the standard media constraints with Chrome's tab-capture properties. */
 type ChromeTabAudioConstraints = MediaTrackConstraints & {
@@ -177,20 +187,55 @@ function disconnectAudioGraph(): void {
   silentGainNode = null;
 }
 
-async function startTabCapture(streamId: string): Promise<void> {
+/**
+ * Audio, plus the tab's video for board capture. Both come from one call: a
+ * second capture of an already captured tab is likely to fail. If the call
+ * with video fails, audio is requested alone exactly as without board capture.
+ */
+async function getTabStream(streamId: string, withVideo: boolean): Promise<MediaStream> {
+  const audio = {
+    mandatory: {
+      chromeMediaSource: "tab",
+      chromeMediaSourceId: streamId,
+    },
+  } as unknown as ChromeTabAudioConstraints;
+
+  if (withVideo) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio,
+        video: {
+          mandatory: {
+            chromeMediaSource: "tab",
+            chromeMediaSourceId: streamId,
+            maxWidth: BOARD_VIDEO_MAX_WIDTH,
+            maxHeight: BOARD_VIDEO_MAX_HEIGHT,
+            maxFrameRate: BOARD_VIDEO_MAX_FRAME_RATE,
+          },
+        } as unknown as MediaTrackConstraints,
+      });
+    } catch (error) {
+      console.warn("Tab video capture failed; board capture is off for this capture:", error);
+    }
+  }
+
+  return await navigator.mediaDevices.getUserMedia({ audio, video: false });
+}
+
+async function startTabCapture(
+  streamId: string,
+  boardCapture = false,
+  boardDebugFrames = false,
+): Promise<void> {
   await stopTabCapture();
 
-  const constraints: MediaStreamConstraints = {
-    audio: {
-      mandatory: {
-        chromeMediaSource: "tab",
-        chromeMediaSourceId: streamId,
-      },
-    } as unknown as ChromeTabAudioConstraints,
-    video: false,
-  };
+  capturedStream = await getTabStream(streamId, boardCapture);
 
-  capturedStream = await navigator.mediaDevices.getUserMedia(constraints);
+  const videoTrack = capturedStream.getVideoTracks()[0];
+
+  if (videoTrack) {
+    BoardWatcher.attach(videoTrack, boardDebugFrames);
+  }
 
   // Route the captured audio back to the output so the tab remains audible.
   audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
@@ -260,6 +305,7 @@ function pauseTabCapture(): void {
  */
 function holdTabCapture(discardSince: number): void {
   isCapturing = false;
+  BoardWatcher.hold();
 
   const firstDropped = bufferedTimes.findIndex((time) => time >= discardSince);
 
@@ -286,6 +332,7 @@ async function resumeTabCapture(sessionId: string): Promise<void> {
     silentStreakSeconds = 0;
     lectureSessionId = sessionId;
     StreamUploader.setActiveSession(sessionId);
+    BoardWatcher.setSession(sessionId);
   }
 
   await audioContext.resume();
@@ -315,6 +362,8 @@ async function stopTabCapture(): Promise<void> {
   silenceNoticeSent = false;
   resetBufferedAudio();
   StreamUploader.setActiveSession(null);
+  BoardWatcher.detach();
+  BoardWatcher.setSession(null);
 
   if (processorNode) {
     processorNode.onaudioprocess = null;

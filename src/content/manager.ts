@@ -126,6 +126,12 @@ function updateMutedHint(video: HTMLVideoElement, { playbackStarted = false } = 
 
 function setWaitingForRecordedLecture(waiting: boolean): void {
   waitingForRecordedLecture = waiting;
+
+  // No frames of a video that is not the recorded lecture.
+  if (waiting) {
+    BoardState.stop();
+  }
+
   Controller.setCaptureHeld(waiting);
 }
 
@@ -180,6 +186,12 @@ function requestRecordingStart(
         setWaitingForRecordedLecture(false);
         ContentUI.dismissCaptureNotice();
         updateMutedHint(video, { playbackStarted: true });
+
+        if (response.boardCapture) {
+          BoardState.track(video, response.boardDebugFrames === true);
+        } else {
+          BoardState.stop();
+        }
       }
 
       if (response?.requiresSessionConfirmation) {
@@ -277,6 +289,7 @@ chrome.runtime.onMessage.addListener(
     if (message.type === "CAPTURE_DISARMED") {
       recordedVideo = null;
       mutedHintShown = false;
+      BoardState.stop();
       setWaitingForRecordedLecture(false);
       ContentUI.hideExtensionButtons();
 

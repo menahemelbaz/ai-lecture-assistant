@@ -100,7 +100,7 @@ function parseFailure(body: unknown, status: number): ServerFailure {
     failure.resetsAt = body.resetsAt;
   }
 
-  if (body.quota === "audio" || body.quota === "ai_actions") {
+  if (body.quota === "audio" || body.quota === "ai_actions" || body.quota === "board_frames") {
     failure.quota = body.quota;
   }
 
@@ -238,6 +238,23 @@ function parseQuizQuestion(body: Record<string, unknown>): QuizQuestionData | nu
   return { enoughContent: true, question, options };
 }
 
+const BOARD_KINDS: ReadonlySet<string> = new Set(["slide", "whiteboard", "tablet", "other"]);
+
+function parseBoardReading(body: Record<string, unknown>): BoardReading | null {
+  if (typeof body.hasContent !== "boolean" || typeof body.text !== "string") {
+    return null;
+  }
+
+  return {
+    hasContent: body.hasContent,
+    kind:
+      typeof body.kind === "string" && BOARD_KINDS.has(body.kind)
+        ? (body.kind as BoardReading["kind"])
+        : "other",
+    text: body.text,
+  };
+}
+
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
@@ -343,6 +360,16 @@ export function createServerClient(tokenSource: SessionTokenSource) {
       previousQuestions: string[];
     }): Promise<ServerResult<QuizQuestionData>> {
       return postJson("/v1/quiz/question", request, DEFAULT_TIMEOUT_MS, parseQuizQuestion);
+    },
+
+    // One board frame (JPEG, plain base64). The image detail is the server's
+    // choice: no ?detail is ever sent.
+    board(request: {
+      image: string;
+      mimeType: "image/jpeg";
+      previousText?: string;
+    }): Promise<ServerResult<BoardReading>> {
+      return postJson("/v1/board", request, DEFAULT_TIMEOUT_MS, parseBoardReading);
     },
 
     // Deletes the signed-in user on the server. No body, no Content-Type.

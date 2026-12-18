@@ -8,7 +8,22 @@ import type { ChatContentPart } from "../src/ai.js";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
 import { detectImageType } from "../src/image.js";
 import { parseBoardResult } from "../src/routes/board.js";
-import { AUTH, devUserId, makeApp, makeClock, makeFakeAi, textOf } from "./helpers.js";
+import {
+  buildAskMessages,
+  buildQuizQuestionMessages,
+  buildQuizTopicsMessages,
+  buildSummaryMessages,
+} from "../src/prompts.js";
+import {
+  AUTH,
+  devUserId,
+  makeApp,
+  makeClock,
+  makeFakeAi,
+  makeIdToken,
+  TEST_NONCE,
+  textOf,
+} from "./helpers.js";
 
 type App = ReturnType<typeof makeApp>;
 
@@ -180,7 +195,32 @@ test("board: the system prompt is the same for every request", async () => {
   assert.doesNotMatch(first as string, /כותרת קודמת/);
 });
 
-test("board: detail comes from config and can be overridden by the query", async () => {
+test("board: a signed-in user cannot choose the detail; it comes from config", async () => {
+  const { ai, app } = setup(BOARD_JSON, { BOARD_IMAGE_DETAIL: "high" });
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/v1/auth/google",
+    payload: {
+      idToken: await makeIdToken({ issuedAt: Math.floor(Date.parse(NOON) / 1000) }),
+      nonce: TEST_NONCE,
+    },
+  });
+  assert.equal(signIn.statusCode, 200);
+  const headers = { authorization: `Bearer ${signIn.json().sessionToken}` };
+
+  const res = await board(app, jpegPayload(), { query: "?detail=low", headers });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().debug, undefined);
+  const parts = ai.chatCalls.at(-1)!.messages[1].content as ChatContentPart[];
+  const image = parts.find((p) => p.type === "image_url") as Extract<
+    ChatContentPart,
+    { type: "image_url" }
+  >;
+  assert.equal(image.image_url.detail, "high");
+});
+
+test("board: detail comes from config and the dev token can override it", async () => {
   const detailOf = (ai: ReturnType<typeof setup>["ai"]) =>
     (
       (ai.chatCalls.at(-1)!.messages[1].content as ChatContentPart[]).find(
@@ -412,4 +452,22 @@ test("detectImageType reads the signature", () => {
   assert.equal(detectImageType(WEBP), "image/webp");
   assert.equal(detectImageType(Buffer.from("RIFF0000WAVE")), null);
   assert.equal(detectImageType(Buffer.alloc(0)), null);
+});
+
+test("board: summary, ask and quiz prompts explain the [Board mm:ss] lines", () => {
+  const all = (messages: ReturnType<typeof buildSummaryMessages>) =>
+    messages.map((m) => textOf(m)).join("\n");
+  const transcript = "[Board 1:05]\n# נגזרות";
+
+  for (const prompt of [
+    all(buildSummaryMessages(transcript)),
+    all(buildAskMessages("q", transcript)),
+    all(buildQuizTopicsMessages(transcript)),
+    all(buildQuizQuestionMessages("topic", transcript)),
+  ]) {
+    assert.match(prompt, /Lines starting with \[Board mm:ss\] contain text read from the slide/);
+    assert.match(prompt, /never mention these markers/);
+    assert.match(prompt, /\[On screen now at video time mm:ss: Board mm:ss\]/);
+    assert.match(prompt, /usually refer to that board text/);
+  }
 });

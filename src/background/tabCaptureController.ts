@@ -1,3 +1,5 @@
+import { isBoardCaptureEnabled, isBoardDebugFramesEnabled } from "../config/board.js";
+
 /** Converts Chrome's callback-based messaging API into a typed Promise. */
 function sendRuntimeMessage<T>(message: ExtensionMessage): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -53,6 +55,8 @@ async function startTabCapturePath(tabId: number): Promise<void> {
     type: "START_TAB_CAPTURE_INTERNAL",
     target: "offscreen",
     streamId,
+    boardCapture: await isBoardCaptureEnabled(),
+    boardDebugFrames: await isBoardDebugFramesEnabled(),
   });
 
   if (!response.ok) {
@@ -112,35 +116,92 @@ async function stopTabCapturePath(): Promise<void> {
   }
 }
 
-/** Upper bound for transcribing buffered audio before an AI request. */
-const FLUSH_TIMEOUT_MS = 5000;
+/**
+ * Outer bound for the flush before an AI request. The offscreen document
+ * bounds the audio part at 5 s (FLUSH_WAIT_MS) and the board part at 10 s
+ * (BOARD_FLUSH_WAIT_MS); both run in parallel and return as soon as nothing
+ * is left to wait for.
+ */
+const FLUSH_TIMEOUT_MS = 12_000;
 
 /**
- * Sends the buffered audio for transcription and waits for pending uploads, so
- * the next AI request covers what was just said. Best effort: it returns after
- * at most FLUSH_TIMEOUT_MS and never throws.
+ * Sends the buffered audio for transcription, sends the board on screen if it
+ * is not in the transcript yet, and waits for both, so the next AI request
+ * covers what was just said and shown. Best effort: it returns after at most
+ * FLUSH_TIMEOUT_MS and never throws. Returns what is on screen now while
+ * board capture is active, otherwise null.
  */
-async function flushPendingAudio(): Promise<void> {
-  const flush = async (): Promise<void> => {
-    if (await hasOffscreenDocument()) {
-      await sendRuntimeMessage<InternalCaptureResponse>({
-        type: "FLUSH_AUDIO_INTERNAL",
-        target: "offscreen",
-      });
+async function flushPendingAudio(): Promise<BoardOnScreen | null> {
+  const flush = async (): Promise<BoardOnScreen | null> => {
+    if (!(await hasOffscreenDocument())) {
+      return null;
     }
+
+    const response = await sendRuntimeMessage<InternalCaptureResponse | undefined>({
+      type: "FLUSH_AUDIO_INTERNAL",
+      target: "offscreen",
+    });
+
+    return response?.onScreen ?? null;
   };
 
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timeoutId = setTimeout(resolve, FLUSH_TIMEOUT_MS);
+  const timeout = new Promise<null>((resolve) => {
+    timeoutId = setTimeout(() => resolve(null), FLUSH_TIMEOUT_MS);
   });
 
   try {
-    await Promise.race([flush(), timeout]);
+    return await Promise.race([flush(), timeout]);
   } catch (error) {
     console.warn("Could not flush buffered audio:", error);
+    return null;
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Passes the page's video state to the offscreen board watcher. Best effort:
+ * a lost state only means one check is skipped.
+ */
+async function forwardBoardState(
+  boardState: BoardPageState,
+  lectureSessionId: string,
+): Promise<void> {
+  try {
+    if (await hasOffscreenDocument()) {
+      await sendRuntimeMessage<InternalCaptureResponse>({
+        type: "BOARD_STATE_INTERNAL",
+        target: "offscreen",
+        boardState,
+        lectureSessionId,
+      });
+    }
+  } catch (error) {
+    console.debug("Could not forward the board state:", error);
+  }
+}
+
+/**
+ * Asks the offscreen board watcher to take the board now, before one of our
+ * panels opens over it. Resolves once the picture is drawn (it is encoded
+ * afterwards). Best effort.
+ */
+async function takeBoardSnapshot(
+  boardState: BoardPageState,
+  lectureSessionId: string,
+): Promise<void> {
+  try {
+    if (await hasOffscreenDocument()) {
+      await sendRuntimeMessage<InternalCaptureResponse>({
+        type: "BOARD_SNAPSHOT_INTERNAL",
+        target: "offscreen",
+        boardState,
+        lectureSessionId,
+      });
+    }
+  } catch (error) {
+    console.debug("Could not take the board snapshot:", error);
   }
 }
 
@@ -193,6 +254,8 @@ export const TabCaptureController = {
   resumeTabCapturePath,
   stopTabCapturePath,
   flushPendingAudio,
+  forwardBoardState,
+  takeBoardSnapshot,
   requestSummary,
   notifyAccountChanged,
 };

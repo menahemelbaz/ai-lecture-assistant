@@ -267,15 +267,16 @@ function hidePanel(panel: HTMLDivElement): void {
   panel.style.display = "none";
 }
 
-/** Toggles a panel and reports whether it is now open. */
-function togglePanel(panel: HTMLDivElement): boolean {
-  if (isPanelOpen(panel)) {
-    hidePanel(panel);
-    return false;
-  }
-
-  showPanel(panel);
-  return true;
+/**
+ * Opens a panel. While board capture runs, the board is taken first, so a
+ * question asked from the panel can be about the board without the panel
+ * over it (waits 300 ms at most).
+ */
+function openPanel(panel: HTMLDivElement, afterOpen?: () => void): void {
+  void BoardState.snapshot().then(() => {
+    showPanel(panel);
+    afterOpen?.();
+  });
 }
 
 function updateStatusElements(): void {
@@ -593,6 +594,9 @@ function requestQuizTopics(
 
   setQuizFooter();
   renderStatus(body, "loading", loadingText);
+
+  // The board flush masks this panel only if the page reports it first.
+  BoardState.report();
 
   chrome.runtime.sendMessage(
     { type: "QUIZ_TOPICS" },
@@ -925,9 +929,14 @@ window.Controller = {
   toggleChatPanel(): void {
     const panel = Controller.createChat();
 
-    if (togglePanel(panel)) {
-      document.getElementById("lecture-chat-input")?.focus();
+    if (isPanelOpen(panel)) {
+      hidePanel(panel);
+      return;
     }
+
+    openPanel(panel, () => {
+      document.getElementById("lecture-chat-input")?.focus();
+    });
   },
 
   addChatMessage(text: string, sender: "user" | "assistant"): HTMLDivElement | null {
@@ -996,6 +1005,9 @@ window.Controller = {
         `;
       }
     }
+
+    // The board flush masks this panel only if the page reports it first.
+    BoardState.report();
 
     chrome.runtime.sendMessage(
       {
@@ -1082,15 +1094,18 @@ window.Controller = {
   toggleQuizPanel(): void {
     const panel = Controller.createQuizPanel();
 
-    if (togglePanel(panel)) {
-      ensureQuizContent();
+    if (isPanelOpen(panel)) {
+      hidePanel(panel);
+      return;
     }
+
+    openPanel(panel, ensureQuizContent);
   },
 
   openQuizPanel(): void {
     const panel = Controller.createQuizPanel();
-    showPanel(panel);
-    ensureQuizContent();
+
+    openPanel(panel, ensureQuizContent);
   },
 
   setQuizStatus(text: string): void {
@@ -1545,16 +1560,23 @@ window.Controller = {
   toggleSummaryPanel(): void {
     const panel = Controller.createSummaryPanel();
 
-    if (!togglePanel(panel) || summaryRequestPending) {
+    if (isPanelOpen(panel)) {
+      hidePanel(panel);
       return;
     }
 
-    if (!cachedSummary) {
-      Controller.generateSummary();
-    } else if (!panel.querySelector(".la-summary-content")) {
-      // Regenerating failed: go back to the summary we already have.
-      Controller.renderSummary(cachedSummary.html, cachedSummary.generatedAt);
-    }
+    openPanel(panel, () => {
+      if (summaryRequestPending) {
+        return;
+      }
+
+      if (!cachedSummary) {
+        Controller.generateSummary();
+      } else if (!panel.querySelector(".la-summary-content")) {
+        // Regenerating failed: go back to the summary we already have.
+        Controller.renderSummary(cachedSummary.html, cachedSummary.generatedAt);
+      }
+    });
   },
 
   generateSummary(): void {
@@ -1568,6 +1590,9 @@ window.Controller = {
     const token = ++summaryRequestToken;
     setSummaryExportEnabled(false);
     renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
+
+    // The board flush masks this panel only if the page reports it first.
+    BoardState.report();
 
     chrome.runtime.sendMessage({ type: "GENERATE_SUMMARY" }, (response: SummaryResponse) => {
       const failed = !!chrome.runtime.lastError;
