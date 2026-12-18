@@ -23,6 +23,9 @@ const EXTENSION_UI_SELECTOR =
   "#wrapper-main-button .main-button, #secondary-buttons .lecture-action-button, " +
   ".la-panel, #lecture-capture-error";
 
+/** The side panels (chat, summary, quiz); every other UI element is a "control". */
+const PANEL_SELECTOR = ".la-panel";
+
 /** Most UI rectangles sent per report; the background's cap (MAX_BOARD_UI_RECTS) matches. */
 const MAX_UI_RECTS = 10;
 
@@ -128,9 +131,9 @@ function describeElement(element: HTMLElement): string {
  * fullscreen only the fullscreen element and its contents are rendered, so
  * UI outside it is ignored.
  */
-function extensionUiRects(area: ViewportRect): ViewportRect[] {
+function extensionUiRects(area: ViewportRect): BoardUiRect[] {
   const fullscreenElement = document.fullscreenElement;
-  const rects: ViewportRect[] = [];
+  const rects: BoardUiRect[] = [];
 
   for (const element of Array.from(document.querySelectorAll<HTMLElement>(EXTENSION_UI_SELECTOR))) {
     if (fullscreenElement && !fullscreenElement.contains(element)) {
@@ -141,11 +144,14 @@ function extensionUiRects(area: ViewportRect): ViewportRect[] {
     const covered = box.width > 0 && box.height > 0 && isRendered(element) && intersect(box, area);
 
     if (covered) {
-      rects.push(covered);
+      // Side panels hide much of the board; buttons and the banner are small.
+      const kind = element.matches(PANEL_SELECTOR) ? "panel" : "control";
+
+      rects.push({ ...covered, kind });
 
       if (boardDebug) {
         console.debug(
-          `Board mask: ${describeElement(element)} at ${Math.round(covered.x)},` +
+          `Board mask (${kind}): ${describeElement(element)} at ${Math.round(covered.x)},` +
             `${Math.round(covered.y)} ${Math.round(covered.width)}x${Math.round(covered.height)} ` +
             `(element ${Math.round(box.x)},${Math.round(box.y)} ` +
             `${Math.round(box.width)}x${Math.round(box.height)})`,

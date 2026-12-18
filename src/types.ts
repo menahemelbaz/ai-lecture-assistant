@@ -110,7 +110,17 @@ interface BoardPageState {
    * at most MAX_BOARD_UI_RECTS). These areas are painted black before a frame
    * is compared or sent.
    */
-  uiRects: ViewportRect[];
+  uiRects: BoardUiRect[];
+}
+
+/**
+ * One area of the extension's UI over the video. "panel": a side panel (chat,
+ * summary, quiz), which hides a large part of the board. "control": the main
+ * button, the action buttons or the error banner: small, masked but never
+ * treated as "our UI is over the video".
+ */
+interface BoardUiRect extends ViewportRect {
+  kind: "panel" | "control";
 }
 
 /**

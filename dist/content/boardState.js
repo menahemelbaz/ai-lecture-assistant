@@ -19,6 +19,8 @@ const BOARD_STATE_SETTLE_MS = 250;
  */
 const EXTENSION_UI_SELECTOR = "#wrapper-main-button .main-button, #secondary-buttons .lecture-action-button, " +
     ".la-panel, #lecture-capture-error";
+/** The side panels (chat, summary, quiz); every other UI element is a "control". */
+const PANEL_SELECTOR = ".la-panel";
 /** Most UI rectangles sent per report; the background's cap (MAX_BOARD_UI_RECTS) matches. */
 const MAX_UI_RECTS = 10;
 let boardVideo = null;
@@ -114,9 +116,11 @@ function extensionUiRects(area) {
         const box = element.getBoundingClientRect();
         const covered = box.width > 0 && box.height > 0 && isRendered(element) && intersect(box, area);
         if (covered) {
-            rects.push(covered);
+            // Side panels hide much of the board; buttons and the banner are small.
+            const kind = element.matches(PANEL_SELECTOR) ? "panel" : "control";
+            rects.push({ ...covered, kind });
             if (boardDebug) {
-                console.debug(`Board mask: ${describeElement(element)} at ${Math.round(covered.x)},` +
+                console.debug(`Board mask (${kind}): ${describeElement(element)} at ${Math.round(covered.x)},` +
                     `${Math.round(covered.y)} ${Math.round(covered.width)}x${Math.round(covered.height)} ` +
                     `(element ${Math.round(box.x)},${Math.round(box.y)} ` +
                     `${Math.round(box.width)}x${Math.round(box.height)})`);

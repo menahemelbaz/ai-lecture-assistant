@@ -163,7 +163,9 @@ function isBoardPageState(value: unknown): value is BoardPageState {
     typeof state.paused === "boolean" &&
     Array.isArray(state.uiRects) &&
     state.uiRects.length <= MAX_BOARD_UI_RECTS &&
-    state.uiRects.every(isViewportRect) &&
+    state.uiRects.every(
+      (ui) => isViewportRect(ui) && (ui.kind === "panel" || ui.kind === "control"),
+    ) &&
     typeof state.visibilityState === "string"
   );
 }

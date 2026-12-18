@@ -598,6 +598,12 @@ cross-origin). Only the video's rectangle, cropped locally, is sent.
   as "flush (masked)" (the uploader keeps both). The on-screen line names the
   preOpenFrame's chunk unless the visible part changed ≥ 0.25. Without a
   snapshot, the last clean frame rule applies.
+  UI rectangles carry a kind: "panel" (`.la-panel`) or "control" (main
+  button, action buttons, error banner). Both are painted black, but only
+  panels count as "our UI over the video": controls (e.g. the main button
+  inside a fullscreen player) do not block the snapshot, a frame with only
+  controls masked is clean, and only panel cells count as changed in the
+  calm score.
 - Uploader (`src/offscreen/boardUploader.ts`): one request at a time, only
   the newest frame waits; `previousText` = last ≤ 4000 chars of board text
   added this session. New text (deduped: normalized text already added, or

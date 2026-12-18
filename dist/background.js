@@ -130,7 +130,7 @@ function isBoardPageState(value) {
         typeof state.paused === "boolean" &&
         Array.isArray(state.uiRects) &&
         state.uiRects.length <= MAX_BOARD_UI_RECTS &&
-        state.uiRects.every(isViewportRect) &&
+        state.uiRects.every((ui) => isViewportRect(ui) && (ui.kind === "panel" || ui.kind === "control")) &&
         typeof state.visibilityState === "string");
 }
 /** Ends capture, deletes the lecture data and removes the UI from the tab. */

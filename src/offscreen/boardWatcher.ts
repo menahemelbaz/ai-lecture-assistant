@@ -192,6 +192,7 @@ interface UnitRect {
   y: number;
   width: number;
   height: number;
+  kind: BoardUiRect["kind"];
 }
 
 /** A grayscale thumbnail and which of its grid cells our UI covered. */
@@ -199,6 +200,8 @@ interface Thumb {
   pixels: Float32Array;
   /** 1 for each grid cell that was (partly) masked; such cells are not compared. */
   maskedCells: Uint8Array;
+  /** 1 for each grid cell (partly) covered by a panel (a subset of maskedCells). */
+  panelCells: Uint8Array;
 }
 
 /** One look at the video area. */
@@ -213,8 +216,13 @@ interface Frame {
   image: string;
   width: number;
   height: number;
-  /** Dev log: how many UI rectangles were painted black, and when it was encoded. */
-  maskCount: number;
+  /**
+   * How many panel and control rectangles were painted black. A frame without
+   * panel areas counts as clean.
+   */
+  panelMasks: number;
+  controlMasks: number;
+  /** When it was encoded (the capture time). */
   encodedAt: number;
   thumb: Thumb;
   videoTime: number;
@@ -228,7 +236,7 @@ interface PendingFrame extends Frame {
 
 /**
  * The calmest picture since the last send, with its calm score: the share of
- * cells changed since the check before or covered by our UI.
+ * cells changed since the check before or covered by a panel.
  */
 interface CalmestFrame extends Frame {
   change: number;
@@ -423,22 +431,22 @@ function changedFraction(a: Thumb, b: Thumb): number {
   return changed / cells.length;
 }
 
-/** Share of grid cells (0..1) covered by our UI. */
-function maskedShare(thumb: Thumb): number {
-  return thumb.maskedCells.reduce((sum, value) => sum + value, 0) / thumb.maskedCells.length;
+/**
+ * Share of grid cells (0..1) covered by a panel. Masked controls (buttons,
+ * banner) do not count: they are small and may stay over the video, e.g. the
+ * main button inside a fullscreen player.
+ */
+function panelShare(thumb: Thumb): number {
+  return thumb.panelCells.reduce((sum, value) => sum + value, 0) / thumb.panelCells.length;
 }
 
 /**
- * The last clean frame, if it can stand in for a picture with our UI over
- * it: recent enough, and the same on the cells that are not masked. Null for
- * a picture without masked cells.
+ * The last clean frame (no panel over it), if it can stand in for a picture
+ * with a panel over it: recent enough, and the same on the cells that are not
+ * masked. Null for a picture without panel cells.
  */
 function cleanStandIn(thumb: Thumb, now: number): Frame | null {
-  if (
-    !lastClean ||
-    maskedShare(thumb) === 0 ||
-    now - lastClean.encodedAt > CLEAN_FRAME_MAX_AGE_MS
-  ) {
+  if (!lastClean || panelShare(thumb) === 0 || now - lastClean.encodedAt > CLEAN_FRAME_MAX_AGE_MS) {
     return null;
   }
 
@@ -524,6 +532,7 @@ function toUnitRects(state: BoardPageState): UnitRect[] {
     y: (ui.y - rect.y) / rect.height,
     width: ui.width / rect.width,
     height: ui.height / rect.height,
+    kind: ui.kind,
   }));
 }
 
@@ -548,7 +557,7 @@ function paintMasks(
   }
 }
 
-/** Which thumbnail pixels the masks cover (1 = covered). */
+/** Which thumbnail pixels the masks cover (1 = covered). Pass panel masks only for panel pixels. */
 function maskPixels(masks: UnitRect[]): Uint8Array {
   const covered = new Uint8Array(THUMB_WIDTH * THUMB_HEIGHT);
 
@@ -571,6 +580,7 @@ function makeThumbnail(
   crop: CropRect,
   masks: UnitRect[],
   covered: Uint8Array,
+  panelCovered: Uint8Array,
 ): Thumb {
   const canvas = new OffscreenCanvas(THUMB_WIDTH, THUMB_HEIGHT);
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -594,6 +604,7 @@ function makeThumbnail(
   const { data } = context.getImageData(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
   const pixels = new Float32Array(THUMB_WIDTH * THUMB_HEIGHT);
   const maskedCells = new Uint8Array(GRID_COLUMNS * GRID_ROWS);
+  const panelCells = new Uint8Array(GRID_COLUMNS * GRID_ROWS);
 
   for (let i = 0; i < pixels.length; i++) {
     pixels[i] = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) / 255;
@@ -602,11 +613,17 @@ function makeThumbnail(
       const x = i % THUMB_WIDTH;
       const y = Math.floor(i / THUMB_WIDTH);
 
-      maskedCells[Math.floor(y / CELL_HEIGHT) * GRID_COLUMNS + Math.floor(x / CELL_WIDTH)] = 1;
+      const cell = Math.floor(y / CELL_HEIGHT) * GRID_COLUMNS + Math.floor(x / CELL_WIDTH);
+
+      maskedCells[cell] = 1;
+
+      if (panelCovered[i]) {
+        panelCells[cell] = 1;
+      }
     }
   }
 
-  return { pixels, maskedCells };
+  return { pixels, maskedCells, panelCells };
 }
 
 /**
@@ -639,7 +656,9 @@ function look(now: number, video: HTMLVideoElement, allowPaused: boolean): Look 
     return null;
   }
 
-  return { crop, masks, thumb: makeThumbnail(video, crop, masks, covered) };
+  const panelCovered = maskPixels(masks.filter((mask) => mask.kind === "panel"));
+
+  return { crop, masks, thumb: makeThumbnail(video, crop, masks, covered, panelCovered) };
 }
 
 function toBase64(buffer: ArrayBuffer): string {
@@ -695,7 +714,8 @@ async function encodeSource(
         height,
         thumb,
         videoTime,
-        maskCount: masks.length,
+        panelMasks: masks.filter((mask) => mask.kind === "panel").length,
+        controlMasks: masks.filter((mask) => mask.kind === "control").length,
         encodedAt: Date.now(),
       };
     }
@@ -723,7 +743,7 @@ async function encodeForSession(
       return null;
     }
 
-    if (frame.maskCount === 0) {
+    if (frame.panelMasks === 0) {
       lastClean = frame;
     }
 
@@ -756,7 +776,9 @@ function logDebugFrame(frame: Frame, reason: SendLabel, now: number): void {
   console.debug(
     `Board frame preview above: ${frame.width}x${frame.height}, ${reason}, ` +
       `video time ${frame.videoTime.toFixed(1)} s, ` +
-      (frame.maskCount === 0 ? "clean, " : `${frame.maskCount} UI area(s) masked, `) +
+      (frame.panelMasks === 0
+        ? `clean (${frame.controlMasks} control area(s) masked), `
+        : `${frame.panelMasks} panel area(s) masked, `) +
       `encoded ${((now - frame.encodedAt) / 1000).toFixed(1)} s before sending`,
   );
 }
@@ -842,7 +864,7 @@ function trySend(
 
 /** Sends a frame, or the last clean frame in its place when that can stand in. */
 function sendPreferClean(frame: Frame, reason: SendReason, now: number, skipGap = false): boolean {
-  const standIn = frame.maskCount > 0 ? cleanStandIn(frame.thumb, now) : null;
+  const standIn = frame.panelMasks > 0 ? cleanStandIn(frame.thumb, now) : null;
 
   return standIn
     ? trySend(standIn, `${reason} (clean frame)`, now, skipGap)
@@ -888,13 +910,14 @@ async function check(): Promise<void> {
 
   const stable = now - changedAt >= STABLE_MS;
 
-  // For choosing the calmest picture, masked cells count as changed, so a
-  // picture with a panel open loses to a clean one.
-  const masked = maskedShare(thumb);
+  // For choosing the calmest picture, panel cells count as changed, so a
+  // picture with a panel open loses to a clean one. Masked controls are only
+  // left out of the comparison.
+  const masked = panelShare(thumb);
   const calmScore = Math.min(1, change * (1 - masked) + masked);
 
   console.debug(
-    `Board check: changed cells ${change.toFixed(3)}, masked ${masked.toFixed(3)}, ` +
+    `Board check: changed cells ${change.toFixed(3)}, panel-masked ${masked.toFixed(3)}, ` +
       `vs pending ${pending ? changeSincePending.toFixed(3) : "-"}, ` +
       `vs sent ${lastSent ? changedFraction(thumb, lastSent.thumb).toFixed(3) : "-"}, ` +
       `calmest ${calmest ? calmest.change.toFixed(3) : "-"}, ` +
@@ -1023,12 +1046,14 @@ function takeSnapshot(state: BoardPageState, lectureSessionId: string | undefine
     return;
   }
 
-  if (seen.masks.length > 0) {
-    console.debug("Board snapshot before panel: not taken, our UI is already over the video.");
+  // Controls (e.g. the main button inside a fullscreen player) are masked in
+  // the snapshot; only a panel already open makes it useless.
+  if (seen.masks.some((mask) => mask.kind === "panel")) {
+    console.debug("Board snapshot before panel: not taken, a panel is already over the video.");
     return;
   }
 
-  const { crop, thumb } = seen;
+  const { crop, masks, thumb } = seen;
   const width = Math.min(crop.width, MAX_FRAME_WIDTH);
   const height = Math.max(1, Math.round((crop.height * width) / crop.width));
   const canvas = new OffscreenCanvas(width, height);
@@ -1043,7 +1068,7 @@ function takeSnapshot(state: BoardPageState, lectureSessionId: string | undefine
 
   // Encoded after the reply (the next task), so the panel is not held up.
   const frame = new Promise<void>((resolve) => setTimeout(resolve, 0))
-    .then(() => encodeSource(canvas, whole, [], thumb, videoTime))
+    .then(() => encodeSource(canvas, whole, masks, thumb, videoTime))
     .then((encoded) => {
       if (!encoded || sessionId !== snapshotSession) {
         return null;
@@ -1085,7 +1110,7 @@ async function flush(): Promise<BoardOnScreen | null> {
 
   // Our panel is over the video (the user asks from the chat): the board as
   // it was right before the panel opened is what the question is about.
-  const uiOver = !!page && page.state.uiRects.length > 0;
+  const uiOver = !!page && page.state.uiRects.some((ui) => ui.kind === "panel");
   const before =
     uiOver && preOpen && now - preOpen.takenAt <= CLEAN_FRAME_MAX_AGE_MS
       ? await preOpen.frame
