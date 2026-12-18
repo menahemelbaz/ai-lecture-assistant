@@ -95,6 +95,30 @@ const BIG_CHANGE_FRACTION = 0.25;
  */
 const PENDING_REFRESH_MS = 10_000;
 
+/**
+ * While the picture is calm and none of our UI is over it, a clean crop is
+ * encoded at most this often (when no other encode in that check already gave
+ * one), so a clean frame is at hand when the chat panel opens.
+ */
+const CLEAN_FRAME_INTERVAL_MS = 10_000;
+
+/**
+ * A clean frame older than this never stands in for a masked picture: the
+ * hidden part of the board may have changed meanwhile without any sign in the
+ * visible part.
+ */
+const CLEAN_FRAME_MAX_AGE_MS = 3 * 60_000;
+
+/**
+ * A clean frame stands in for a masked picture when their unmasked cells
+ * differ by at most SAME_FRACTION. The strict limit on purpose: anything
+ * newly written on the visible part (or a lecturer in front of it) means the
+ * clean frame is no longer what the student sees, and the masked frame is
+ * sent instead. GRADUAL_FRACTION would let up to two lines of new writing go
+ * missing from exactly the frame the question is about.
+ */
+const CLEAN_MATCH_FRACTION = SAME_FRACTION;
+
 /** Gradual writing and the calmest fallback are read at most this often. */
 const SLOW_SEND_INTERVAL_MS = 60_000;
 
@@ -141,7 +165,18 @@ const ENCODINGS: ReadonlyArray<[number, number]> = [
 const DEBUG_PREVIEW_WIDTH = 320;
 const DEBUG_PREVIEW_HEIGHT = 180;
 
-type SendReason = "first" | "big change" | "gradual" | "calmest" | "pause" | "flush";
+type SendReason =
+  | "first"
+  | "big change"
+  | "gradual"
+  | "calmest"
+  | "pause"
+  | "flush"
+  | "flush (before panel)"
+  | "flush (masked)";
+
+/** The reason as logged; "(clean frame)" when the last clean frame stood in. */
+type SendLabel = SendReason | `${SendReason} (clean frame)`;
 
 /** A rectangle in track pixels. */
 interface CropRect {
@@ -178,6 +213,9 @@ interface Frame {
   image: string;
   width: number;
   height: number;
+  /** Dev log: how many UI rectangles were painted black, and when it was encoded. */
+  maskCount: number;
+  encodedAt: number;
   thumb: Thumb;
   videoTime: number;
 }
@@ -188,7 +226,10 @@ interface PendingFrame extends Frame {
   sent: boolean;
 }
 
-/** The calmest picture since the last send, with its change from the check before. */
+/**
+ * The calmest picture since the last send, with its calm score: the share of
+ * cells changed since the check before or covered by our UI.
+ */
 interface CalmestFrame extends Frame {
   change: number;
 }
@@ -213,6 +254,18 @@ let changedAt = 0;
 
 let pending: PendingFrame | null = null;
 let calmest: CalmestFrame | null = null;
+
+/** The most recent encoded crop without any masked area. */
+let lastClean: Frame | null = null;
+
+/**
+ * The board taken right before one of our panels opened (BOARD_SNAPSHOT),
+ * encoded after the reply; the frame is null if encoding failed.
+ */
+let preOpen: { takenAt: number; frame: Promise<Frame | null> } | null = null;
+
+/** Board chunk video times of sent frames, from their readings. */
+let frameReadings = new WeakMap<Frame, number>();
 let lastSent: { thumb: Thumb; at: number } | null = null;
 
 /** Start of the current slow-send period: the last send or calmest decision. */
@@ -230,6 +283,9 @@ function resetFrames(): void {
   changedAt = 0;
   pending = null;
   calmest = null;
+  lastClean = null;
+  preOpen = null;
+  frameReadings = new WeakMap();
   lastSent = null;
   periodStart = Date.now();
   sendTimes = [];
@@ -307,7 +363,7 @@ function setPageState(state: BoardPageState, lectureSessionId: string | undefine
   page = { state, receivedAt: Date.now() };
 
   if (state.paused && wasPlaying && pending && !pending.sent) {
-    trySend(pending, "pause", Date.now());
+    sendPreferClean(pending, "pause", Date.now());
   }
 }
 
@@ -365,6 +421,28 @@ function changedFraction(a: Thumb, b: Thumb): number {
   }
 
   return changed / cells.length;
+}
+
+/** Share of grid cells (0..1) covered by our UI. */
+function maskedShare(thumb: Thumb): number {
+  return thumb.maskedCells.reduce((sum, value) => sum + value, 0) / thumb.maskedCells.length;
+}
+
+/**
+ * The last clean frame, if it can stand in for a picture with our UI over
+ * it: recent enough, and the same on the cells that are not masked. Null for
+ * a picture without masked cells.
+ */
+function cleanStandIn(thumb: Thumb, now: number): Frame | null {
+  if (
+    !lastClean ||
+    maskedShare(thumb) === 0 ||
+    now - lastClean.encodedAt > CLEAN_FRAME_MAX_AGE_MS
+  ) {
+    return null;
+  }
+
+  return changedFraction(thumb, lastClean.thumb) <= CLEAN_MATCH_FRACTION ? lastClean : null;
 }
 
 /** Why the video area cannot be checked now, or null if it can. */
@@ -581,8 +659,20 @@ async function encodeLook(
   seen: Look,
   videoTime: number,
 ): Promise<Frame | null> {
-  const { crop, masks } = seen;
+  return await encodeSource(video, seen.crop, seen.masks, seen.thumb, videoTime);
+}
 
+/**
+ * Encodes `crop` of a source (the live video, or a canvas drawn from it
+ * earlier) with the masks painted black.
+ */
+async function encodeSource(
+  source: CanvasImageSource,
+  crop: CropRect,
+  masks: UnitRect[],
+  thumb: Thumb,
+  videoTime: number,
+): Promise<Frame | null> {
   for (const [maxWidth, quality] of ENCODINGS) {
     const width = Math.min(crop.width, maxWidth);
     const height = Math.max(1, Math.round((crop.height * width) / crop.width));
@@ -590,7 +680,7 @@ async function encodeLook(
     const context = canvas.getContext("2d")!;
 
     context.imageSmoothingQuality = "high";
-    context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+    context.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
     paintMasks(context, masks, width, height);
 
     const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
@@ -603,8 +693,10 @@ async function encodeLook(
         image: toBase64(await blob.arrayBuffer()),
         width,
         height,
-        thumb: seen.thumb,
+        thumb,
         videoTime,
+        maskCount: masks.length,
+        encodedAt: Date.now(),
       };
     }
   }
@@ -627,7 +719,15 @@ async function encodeForSession(
   try {
     const frame = await encodeLook(video, seen, currentVideoTime(now));
 
-    return frame && checkedSession === sessionId && video === videoElement ? frame : null;
+    if (!frame || checkedSession !== sessionId || video !== videoElement) {
+      return null;
+    }
+
+    if (frame.maskCount === 0) {
+      lastClean = frame;
+    }
+
+    return frame;
   } catch (error) {
     console.warn("Could not encode a board frame:", error);
     return null;
@@ -647,7 +747,7 @@ function currentVideoTime(now: number): number {
 }
 
 /** Dev only: the sent frame as an image in the console, with its size and reason. */
-function logDebugFrame(frame: Frame, reason: SendReason): void {
+function logDebugFrame(frame: Frame, reason: SendLabel, now: number): void {
   console.debug(
     `%c `,
     `font-size: 1px; padding: ${DEBUG_PREVIEW_HEIGHT / 2}px ${DEBUG_PREVIEW_WIDTH / 2}px; ` +
@@ -655,16 +755,25 @@ function logDebugFrame(frame: Frame, reason: SendReason): void {
   );
   console.debug(
     `Board frame preview above: ${frame.width}x${frame.height}, ${reason}, ` +
-      `video time ${frame.videoTime.toFixed(1)} s`,
+      `video time ${frame.videoTime.toFixed(1)} s, ` +
+      (frame.maskCount === 0 ? "clean, " : `${frame.maskCount} UI area(s) masked, `) +
+      `encoded ${((now - frame.encodedAt) / 1000).toFixed(1)} s before sending`,
   );
 }
 
 /**
  * Sends a frame if the send rules allow it now. `skipGap`: big-change and
  * flush sends may come sooner than MIN_SEND_GAP_MS, within the per-window cap.
+ * `keepWaiting`: queue behind a frame already waiting instead of replacing it.
  * Returns true if the frame was sent or is the same as the last sent one.
  */
-function trySend(frame: Frame, reason: SendReason, now: number, skipGap = false): boolean {
+function trySend(
+  frame: Frame,
+  reason: SendLabel,
+  now: number,
+  skipGap = false,
+  keepWaiting = false,
+): boolean {
   if (sessionId === null || BoardUploader.isBlocked(now)) {
     return false;
   }
@@ -706,25 +815,38 @@ function trySend(frame: Frame, reason: SendReason, now: number, skipGap = false)
   console.debug(`Board frame sent (${reason}) at video time ${frame.videoTime.toFixed(1)} s.`);
 
   if (debugFrames) {
-    logDebugFrame(frame, reason);
+    logDebugFrame(frame, reason, now);
   }
 
   const sentSession = sessionId;
 
-  BoardUploader.queueFrame({
-    image: frame.image,
-    videoTime: frame.videoTime,
-    lectureSessionId: sentSession,
-    // A reading without text keeps the previous chunk: the thumbnail check in
-    // flush decides whether that chunk is still on screen.
-    onReading: (boardVideoTime) => {
-      if (sessionId === sentSession && boardVideoTime !== null) {
-        shownBoard = { thumb: frame.thumb, boardVideoTime };
-      }
+  BoardUploader.queueFrame(
+    {
+      image: frame.image,
+      videoTime: frame.videoTime,
+      lectureSessionId: sentSession,
+      // A reading without text keeps the previous chunk: the thumbnail check in
+      // flush decides whether that chunk is still on screen.
+      onReading: (boardVideoTime) => {
+        if (sessionId === sentSession && boardVideoTime !== null) {
+          shownBoard = { thumb: frame.thumb, boardVideoTime };
+          frameReadings.set(frame, boardVideoTime);
+        }
+      },
     },
-  });
+    keepWaiting,
+  );
 
   return true;
+}
+
+/** Sends a frame, or the last clean frame in its place when that can stand in. */
+function sendPreferClean(frame: Frame, reason: SendReason, now: number, skipGap = false): boolean {
+  const standIn = frame.maskCount > 0 ? cleanStandIn(frame.thumb, now) : null;
+
+  return standIn
+    ? trySend(standIn, `${reason} (clean frame)`, now, skipGap)
+    : trySend(frame, reason, now, skipGap);
 }
 
 /** The pending frame needs no send of its own once a frame like it went out. */
@@ -766,11 +888,17 @@ async function check(): Promise<void> {
 
   const stable = now - changedAt >= STABLE_MS;
 
+  // For choosing the calmest picture, masked cells count as changed, so a
+  // picture with a panel open loses to a clean one.
+  const masked = maskedShare(thumb);
+  const calmScore = Math.min(1, change * (1 - masked) + masked);
+
   console.debug(
-    `Board check: changed cells ${change.toFixed(3)}, ` +
+    `Board check: changed cells ${change.toFixed(3)}, masked ${masked.toFixed(3)}, ` +
       `vs pending ${pending ? changeSincePending.toFixed(3) : "-"}, ` +
       `vs sent ${lastSent ? changedFraction(thumb, lastSent.thumb).toFixed(3) : "-"}, ` +
       `calmest ${calmest ? calmest.change.toFixed(3) : "-"}, ` +
+      `clean frame ${lastClean ? `${((now - lastClean.encodedAt) / 1000).toFixed(0)} s old` : "-"}, ` +
       `stable ${((now - changedAt) / 1000).toFixed(1)} s`,
   );
 
@@ -783,8 +911,21 @@ async function check(): Promise<void> {
 
   try {
     // At most one encode per check: the new stable picture, else a new
-    // calmest candidate.
+    // calmest candidate, else a clean frame. With our UI over the picture,
+    // the last clean frame is used instead when it can stand in.
     let encoded: Frame | null = null;
+    let encodes = 0;
+
+    const frameForLook = async (): Promise<Frame | null> => {
+      const standIn = cleanStandIn(thumb, now);
+
+      if (standIn) {
+        return standIn;
+      }
+
+      encodes += 1;
+      return await encodeForSession(video, seen, now);
+    };
 
     const refreshPending =
       stable &&
@@ -793,23 +934,32 @@ async function check(): Promise<void> {
         (changeSincePending > 0 && now - pending.keptAt >= PENDING_REFRESH_MS));
 
     if (refreshPending) {
-      encoded = await encodeForSession(video, seen, now);
+      encoded = await frameForLook();
 
       if (encoded) {
         pending = { ...encoded, keptAt: now, sent: false };
 
-        if (lastSent && changedFraction(thumb, lastSent.thumb) <= SAME_FRACTION) {
+        if (lastSent && changedFraction(encoded.thumb, lastSent.thumb) <= SAME_FRACTION) {
           pending.sent = true;
         }
       }
     }
 
-    if (!calmest || change < calmest.change) {
-      encoded ??= refreshPending ? null : await encodeForSession(video, seen, now);
+    if (!calmest || calmScore < calmest.change) {
+      encoded ??= refreshPending ? null : await frameForLook();
 
       if (encoded) {
-        calmest = { ...encoded, change };
+        calmest = { ...encoded, change: calmScore };
       }
+    }
+
+    if (
+      encodes === 0 &&
+      masked === 0 &&
+      change <= CALM_FRACTION &&
+      (!lastClean || now - lastClean.encodedAt >= CLEAN_FRAME_INTERVAL_MS)
+    ) {
+      await encodeForSession(video, seen, now);
     }
   } finally {
     isChecking = false;
@@ -852,6 +1002,73 @@ async function check(): Promise<void> {
 }
 
 /**
+ * Right before one of our panels opens: draws the board now, without the
+ * panel over it, and returns at once so the panel opens quickly. The JPEG is
+ * encoded afterwards. Not kept if our UI is already over the video.
+ */
+function takeSnapshot(state: BoardPageState, lectureSessionId: string | undefined): void {
+  setPageState(state, lectureSessionId);
+
+  const video = videoElement;
+
+  if (!video || sessionId === null || lectureSessionId !== sessionId) {
+    return;
+  }
+
+  const startedAt = performance.now();
+  const now = Date.now();
+  const seen = look(now, video, true);
+
+  if (!seen) {
+    return;
+  }
+
+  if (seen.masks.length > 0) {
+    console.debug("Board snapshot before panel: not taken, our UI is already over the video.");
+    return;
+  }
+
+  const { crop, thumb } = seen;
+  const width = Math.min(crop.width, MAX_FRAME_WIDTH);
+  const height = Math.max(1, Math.round((crop.height * width) / crop.width));
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d")!;
+
+  context.imageSmoothingQuality = "high";
+  context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+
+  const videoTime = currentVideoTime(now);
+  const snapshotSession = sessionId;
+  const whole = { x: 0, y: 0, width, height };
+
+  // Encoded after the reply (the next task), so the panel is not held up.
+  const frame = new Promise<void>((resolve) => setTimeout(resolve, 0))
+    .then(() => encodeSource(canvas, whole, [], thumb, videoTime))
+    .then((encoded) => {
+      if (!encoded || sessionId !== snapshotSession) {
+        return null;
+      }
+
+      if (!lastClean || lastClean.encodedAt < encoded.encodedAt) {
+        lastClean = encoded;
+      }
+
+      return encoded;
+    })
+    .catch((error: unknown) => {
+      console.warn("Could not encode the board snapshot:", error);
+      return null;
+    });
+
+  preOpen = { takenAt: now, frame };
+
+  console.debug(
+    `Board snapshot before panel: took ${(performance.now() - startedAt).toFixed(1)} ms ` +
+      `at video time ${videoTime.toFixed(1)} s.`,
+  );
+}
+
+/**
  * Before an AI request: sends what is on screen if it is not in the
  * transcript yet (no MIN_SEND_GAP_MS, within the per-window cap), waits up to
  * BOARD_FLUSH_WAIT_MS for the reading, and returns what is on screen now.
@@ -865,15 +1082,57 @@ async function flush(): Promise<BoardOnScreen | null> {
   }
 
   const now = Date.now();
-  const seen = look(now, video, true);
 
-  if (seen) {
-    const { thumb } = seen;
+  // Our panel is over the video (the user asks from the chat): the board as
+  // it was right before the panel opened is what the question is about.
+  const uiOver = !!page && page.state.uiRects.length > 0;
+  const before =
+    uiOver && preOpen && now - preOpen.takenAt <= CLEAN_FRAME_MAX_AGE_MS
+      ? await preOpen.frame
+      : null;
+
+  if (video !== videoElement) {
+    return null;
+  }
+
+  const seen = look(Date.now(), video, true);
+
+  /** The frame whose board chunk the "on screen now" line names, if known. */
+  let shown: Frame | null = null;
+  let screenThumb: Thumb | null = seen ? seen.thumb : null;
+
+  if (before) {
+    trySend(before, "flush (before panel)", Date.now(), true);
+
+    const visibleChange = seen ? changedFraction(seen.thumb, before.thumb) : 0;
+
+    // The visible part changed since the panel opened: read it too, after.
+    if (seen && visibleChange >= GRADUAL_FRACTION) {
+      const masked = await encodeForSession(video, seen, Date.now());
+
+      if (masked) {
+        trySend(masked, "flush (masked)", Date.now(), true, true);
+      }
+    }
+
+    // Unless the board changed completely meanwhile, the line names the
+    // board from before the panel opened.
+    if (visibleChange < BIG_CHANGE_FRACTION) {
+      shown = before;
+      screenThumb = before.thumb;
+    }
+  } else if (seen) {
+    // No snapshot (e.g. the panel was open before capture started): the last
+    // clean frame, if it still shows the same picture, replaces the masked one.
+    const standIn = cleanStandIn(seen.thumb, now);
+    const thumb = standIn ? standIn.thumb : seen.thumb;
     const isNew = !lastSent || changedFraction(thumb, lastSent.thumb) >= GRADUAL_FRACTION;
     const pendingUnsent = pending && !pending.sent ? pending : null;
 
     if (isNew && pendingUnsent && changedFraction(thumb, pendingUnsent.thumb) < GRADUAL_FRACTION) {
-      trySend(pendingUnsent, "flush", now, true);
+      sendPreferClean(pendingUnsent, "flush", now, true);
+    } else if (isNew && standIn) {
+      trySend(standIn, "flush (clean frame)", now, true);
     } else if (isNew) {
       const frame = await encodeForSession(video, seen, now);
 
@@ -881,12 +1140,16 @@ async function flush(): Promise<BoardOnScreen | null> {
         trySend(frame, "flush", Date.now(), true);
       }
     } else if (pendingUnsent) {
-      trySend(pendingUnsent, "flush", now, true);
+      sendPreferClean(pendingUnsent, "flush", now, true);
     }
 
-    lastLook = { thumb, at: now };
+    screenThumb = thumb;
   } else if (pending && !pending.sent) {
-    trySend(pending, "flush", now, true);
+    sendPreferClean(pending, "flush", now, true);
+  }
+
+  if (screenThumb) {
+    lastLook = { thumb: screenThumb, at: now };
   }
 
   await BoardUploader.waitForIdle(BOARD_FLUSH_WAIT_MS);
@@ -895,13 +1158,17 @@ async function flush(): Promise<BoardOnScreen | null> {
     return null;
   }
 
+  // The chunk read from that frame; else the last chunk whose frame still
+  // matches the screen (a masked screen through the last clean frame).
+  const direct = shown ? frameReadings.get(shown) : undefined;
   const screen = lastLook && Date.now() - lastLook.at <= LAST_LOOK_MAX_AGE_MS ? lastLook : null;
+  const compared = screen ? (cleanStandIn(screen.thumb, Date.now())?.thumb ?? screen.thumb) : null;
   const matches =
-    screen && shownBoard && changedFraction(screen.thumb, shownBoard.thumb) < BIG_CHANGE_FRACTION;
+    compared && shownBoard && changedFraction(compared, shownBoard.thumb) < BIG_CHANGE_FRACTION;
 
   return {
     videoTime: currentVideoTime(Date.now()),
-    boardVideoTime: matches ? shownBoard!.boardVideoTime : null,
+    boardVideoTime: direct ?? (matches ? shownBoard!.boardVideoTime : null),
   };
 }
 
@@ -911,5 +1178,6 @@ export const BoardWatcher = {
   hold,
   setSession,
   setPageState,
+  takeSnapshot,
   flush,
 };

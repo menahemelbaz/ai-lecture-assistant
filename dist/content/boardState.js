@@ -11,13 +11,19 @@ const BOARD_STATE_INTERVAL_MS = 2500;
 /** Scroll and resize fire often; their reports are combined over this delay. */
 const BOARD_STATE_SETTLE_MS = 250;
 /**
- * The extension's own UI. Where it is drawn over the video, the offscreen
- * document paints the frame black, so it is never sent or compared.
+ * The extension's own visible UI: the round main button, the three action
+ * buttons, the side panels and the error banner. Where it is drawn over the
+ * video, the offscreen document paints the frame black, so it is never sent
+ * or compared. The elements themselves, not their wrappers: the wrapper of
+ * the main button keeps its box while the button inside is hidden.
  */
-const EXTENSION_UI_SELECTOR = "#wrapper-main-button, #secondary-buttons, .la-panel, #lecture-capture-error";
+const EXTENSION_UI_SELECTOR = "#wrapper-main-button .main-button, #secondary-buttons .lecture-action-button, " +
+    ".la-panel, #lecture-capture-error";
 /** Most UI rectangles sent per report; the background's cap (MAX_BOARD_UI_RECTS) matches. */
 const MAX_UI_RECTS = 10;
 let boardVideo = null;
+/** Dev only (boardDebugFrames): log what is masked. */
+let boardDebug = false;
 let boardTimerId = null;
 let boardSettleTimerId = null;
 /** Removes every listener added for the tracked video. */
@@ -64,9 +70,34 @@ function intersect(rect, area) {
         ? { x: left, y: top, width: right - left, height: bottom - top }
         : null;
 }
-function isShown(element) {
-    const style = getComputedStyle(element);
-    return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0;
+/**
+ * Whether the element is painted: neither it nor any ancestor has display
+ * none or opacity 0, and it is not visibility hidden. Uses checkVisibility
+ * (Chrome 121+), else walks the ancestors.
+ */
+function isRendered(element) {
+    if (typeof element.checkVisibility === "function") {
+        return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    }
+    const { visibility } = getComputedStyle(element);
+    if (visibility === "hidden" || visibility === "collapse") {
+        return false;
+    }
+    for (let node = element; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.display === "none" || Number(style.opacity) === 0) {
+            return false;
+        }
+    }
+    return true;
+}
+/** "tag#id.class1.class2", for the dev log. */
+function describeElement(element) {
+    const id = element.id ? `#${element.id}` : "";
+    const classes = Array.from(element.classList)
+        .map((name) => `.${name}`)
+        .join("");
+    return `${element.tagName.toLowerCase()}${id}${classes}`;
 }
 /**
  * The extension's own UI drawn over the given area, clipped to it. In element
@@ -81,9 +112,15 @@ function extensionUiRects(area) {
             continue;
         }
         const box = element.getBoundingClientRect();
-        const covered = box.width > 0 && box.height > 0 && isShown(element) && intersect(box, area);
+        const covered = box.width > 0 && box.height > 0 && isRendered(element) && intersect(box, area);
         if (covered) {
             rects.push(covered);
+            if (boardDebug) {
+                console.debug(`Board mask: ${describeElement(element)} at ${Math.round(covered.x)},` +
+                    `${Math.round(covered.y)} ${Math.round(covered.width)}x${Math.round(covered.height)} ` +
+                    `(element ${Math.round(box.x)},${Math.round(box.y)} ` +
+                    `${Math.round(box.width)}x${Math.round(box.height)})`);
+            }
         }
         if (rects.length === MAX_UI_RECTS) {
             break;
@@ -91,11 +128,9 @@ function extensionUiRects(area) {
     }
     return rects;
 }
-function reportBoardState() {
-    const video = boardVideo;
-    if (!video) {
-        return;
-    }
+/** How long a panel waits for the board snapshot before it opens anyway. */
+const BOARD_SNAPSHOT_TIMEOUT_MS = 300;
+function buildBoardState(video) {
     const picture = getPictureRect(video);
     const rect = clipToViewport(picture);
     const pictureArea = picture.width * picture.height;
@@ -111,9 +146,46 @@ function reportBoardState() {
         visibilityState: document.visibilityState,
         uiRects: rect.width > 0 && rect.height > 0 ? extensionUiRects(rect) : [],
     };
+    return boardState;
+}
+function reportBoardState() {
+    const video = boardVideo;
+    if (!video) {
+        return;
+    }
+    const boardState = buildBoardState(video);
     chrome.runtime.sendMessage({ type: "BOARD_STATE", boardState }, () => {
         // Best effort: the next report follows within seconds.
         void chrome.runtime.lastError;
+    });
+}
+/**
+ * Before a panel opens: asks the offscreen document to take the board as it is
+ * now, without the panel over it. Resolves when the picture is taken, after
+ * BOARD_SNAPSHOT_TIMEOUT_MS at most, or at once when no video is tracked.
+ */
+function snapshotBeforePanel() {
+    const video = boardVideo;
+    if (!video) {
+        return Promise.resolve();
+    }
+    const boardState = buildBoardState(video);
+    const startedAt = performance.now();
+    return new Promise((resolve) => {
+        const timeoutId = window.setTimeout(() => {
+            if (boardDebug) {
+                console.debug(`Board snapshot: no reply in ${BOARD_SNAPSHOT_TIMEOUT_MS} ms, panel opens.`);
+            }
+            resolve();
+        }, BOARD_SNAPSHOT_TIMEOUT_MS);
+        chrome.runtime.sendMessage({ type: "BOARD_SNAPSHOT", boardState }, () => {
+            void chrome.runtime.lastError;
+            window.clearTimeout(timeoutId);
+            if (boardDebug) {
+                console.debug(`Board snapshot: panel opens after ${Math.round(performance.now() - startedAt)} ms.`);
+            }
+            resolve();
+        });
     });
 }
 /** For scroll and resize: one report once the page settles. */
@@ -141,7 +213,8 @@ function stopBoardState() {
     boardVideo = null;
 }
 /** Reports the recorded video's state: on playback changes, and regularly. */
-function trackBoardVideo(video) {
+function trackBoardVideo(video, debug = false) {
+    boardDebug = debug;
     if (boardVideo === video) {
         reportBoardState();
         return;
@@ -164,4 +237,5 @@ window.BoardState = {
     track: trackBoardVideo,
     stop: stopBoardState,
     report: reportBoardState,
+    snapshot: snapshotBeforePanel,
 };

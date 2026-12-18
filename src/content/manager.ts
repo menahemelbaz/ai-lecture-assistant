@@ -188,7 +188,7 @@ function requestRecordingStart(
         updateMutedHint(video, { playbackStarted: true });
 
         if (response.boardCapture) {
-          BoardState.track(video);
+          BoardState.track(video, response.boardDebugFrames === true);
         } else {
           BoardState.stop();
         }

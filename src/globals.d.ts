@@ -69,13 +69,19 @@ interface Window {
 
   /** Board capture: reports the recorded video's position and playback. */
   BoardState: {
-    track(video: HTMLVideoElement): void;
+    /** `debug`: log each masked extension UI element in the page console. */
+    track(video: HTMLVideoElement, debug?: boolean): void;
     stop(): void;
     /**
      * Reports now (no-op when no video is tracked). Called right before an AI
      * request, so a panel that just opened is masked in the board flush.
      */
     report(): void;
+    /**
+     * Before a panel opens: lets the offscreen document take the board without
+     * the panel over it. Resolves within 300 ms; at once when no video is tracked.
+     */
+    snapshot(): Promise<void>;
   };
 
   ContentUI: {

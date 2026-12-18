@@ -13,16 +13,23 @@ const BOARD_STATE_INTERVAL_MS = 2500;
 const BOARD_STATE_SETTLE_MS = 250;
 
 /**
- * The extension's own UI. Where it is drawn over the video, the offscreen
- * document paints the frame black, so it is never sent or compared.
+ * The extension's own visible UI: the round main button, the three action
+ * buttons, the side panels and the error banner. Where it is drawn over the
+ * video, the offscreen document paints the frame black, so it is never sent
+ * or compared. The elements themselves, not their wrappers: the wrapper of
+ * the main button keeps its box while the button inside is hidden.
  */
 const EXTENSION_UI_SELECTOR =
-  "#wrapper-main-button, #secondary-buttons, .la-panel, #lecture-capture-error";
+  "#wrapper-main-button .main-button, #secondary-buttons .lecture-action-button, " +
+  ".la-panel, #lecture-capture-error";
 
 /** Most UI rectangles sent per report; the background's cap (MAX_BOARD_UI_RECTS) matches. */
 const MAX_UI_RECTS = 10;
 
 let boardVideo: HTMLVideoElement | null = null;
+
+/** Dev only (boardDebugFrames): log what is masked. */
+let boardDebug = false;
 let boardTimerId: number | null = null;
 let boardSettleTimerId: number | null = null;
 
@@ -79,10 +86,41 @@ function intersect(rect: ViewportRect, area: ViewportRect): ViewportRect | null 
     : null;
 }
 
-function isShown(element: HTMLElement): boolean {
-  const style = getComputedStyle(element);
+/**
+ * Whether the element is painted: neither it nor any ancestor has display
+ * none or opacity 0, and it is not visibility hidden. Uses checkVisibility
+ * (Chrome 121+), else walks the ancestors.
+ */
+function isRendered(element: HTMLElement): boolean {
+  if (typeof element.checkVisibility === "function") {
+    return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  }
 
-  return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0;
+  const { visibility } = getComputedStyle(element);
+
+  if (visibility === "hidden" || visibility === "collapse") {
+    return false;
+  }
+
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+
+    if (style.display === "none" || Number(style.opacity) === 0) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/** "tag#id.class1.class2", for the dev log. */
+function describeElement(element: HTMLElement): string {
+  const id = element.id ? `#${element.id}` : "";
+  const classes = Array.from(element.classList)
+    .map((name) => `.${name}`)
+    .join("");
+
+  return `${element.tagName.toLowerCase()}${id}${classes}`;
 }
 
 /**
@@ -100,10 +138,19 @@ function extensionUiRects(area: ViewportRect): ViewportRect[] {
     }
 
     const box = element.getBoundingClientRect();
-    const covered = box.width > 0 && box.height > 0 && isShown(element) && intersect(box, area);
+    const covered = box.width > 0 && box.height > 0 && isRendered(element) && intersect(box, area);
 
     if (covered) {
       rects.push(covered);
+
+      if (boardDebug) {
+        console.debug(
+          `Board mask: ${describeElement(element)} at ${Math.round(covered.x)},` +
+            `${Math.round(covered.y)} ${Math.round(covered.width)}x${Math.round(covered.height)} ` +
+            `(element ${Math.round(box.x)},${Math.round(box.y)} ` +
+            `${Math.round(box.width)}x${Math.round(box.height)})`,
+        );
+      }
     }
 
     if (rects.length === MAX_UI_RECTS) {
@@ -114,13 +161,10 @@ function extensionUiRects(area: ViewportRect): ViewportRect[] {
   return rects;
 }
 
-function reportBoardState(): void {
-  const video = boardVideo;
+/** How long a panel waits for the board snapshot before it opens anyway. */
+const BOARD_SNAPSHOT_TIMEOUT_MS = 300;
 
-  if (!video) {
-    return;
-  }
-
+function buildBoardState(video: HTMLVideoElement): BoardPageState {
   const picture = getPictureRect(video);
   const rect = clipToViewport(picture);
   const pictureArea = picture.width * picture.height;
@@ -138,9 +182,60 @@ function reportBoardState(): void {
     uiRects: rect.width > 0 && rect.height > 0 ? extensionUiRects(rect) : [],
   };
 
+  return boardState;
+}
+
+function reportBoardState(): void {
+  const video = boardVideo;
+
+  if (!video) {
+    return;
+  }
+
+  const boardState = buildBoardState(video);
+
   chrome.runtime.sendMessage({ type: "BOARD_STATE", boardState }, () => {
     // Best effort: the next report follows within seconds.
     void chrome.runtime.lastError;
+  });
+}
+
+/**
+ * Before a panel opens: asks the offscreen document to take the board as it is
+ * now, without the panel over it. Resolves when the picture is taken, after
+ * BOARD_SNAPSHOT_TIMEOUT_MS at most, or at once when no video is tracked.
+ */
+function snapshotBeforePanel(): Promise<void> {
+  const video = boardVideo;
+
+  if (!video) {
+    return Promise.resolve();
+  }
+
+  const boardState = buildBoardState(video);
+  const startedAt = performance.now();
+
+  return new Promise((resolve) => {
+    const timeoutId = window.setTimeout(() => {
+      if (boardDebug) {
+        console.debug(`Board snapshot: no reply in ${BOARD_SNAPSHOT_TIMEOUT_MS} ms, panel opens.`);
+      }
+
+      resolve();
+    }, BOARD_SNAPSHOT_TIMEOUT_MS);
+
+    chrome.runtime.sendMessage({ type: "BOARD_SNAPSHOT", boardState }, () => {
+      void chrome.runtime.lastError;
+      window.clearTimeout(timeoutId);
+
+      if (boardDebug) {
+        console.debug(
+          `Board snapshot: panel opens after ${Math.round(performance.now() - startedAt)} ms.`,
+        );
+      }
+
+      resolve();
+    });
   });
 }
 
@@ -175,7 +270,9 @@ function stopBoardState(): void {
 }
 
 /** Reports the recorded video's state: on playback changes, and regularly. */
-function trackBoardVideo(video: HTMLVideoElement): void {
+function trackBoardVideo(video: HTMLVideoElement, debug = false): void {
+  boardDebug = debug;
+
   if (boardVideo === video) {
     reportBoardState();
     return;
@@ -206,4 +303,5 @@ window.BoardState = {
   track: trackBoardVideo,
   stop: stopBoardState,
   report: reportBoardState,
+  snapshot: snapshotBeforePanel,
 };

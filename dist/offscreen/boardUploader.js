@@ -10,10 +10,12 @@ const MAX_PREVIOUS_TEXT_CHARS = 4000;
 /** Used if a quota error arrives without a usable reset time. */
 const FALLBACK_BLOCK_MS = 15 * 60 * 1000;
 let activeSessionId = null;
-/** The upload running now, including the waiting frame it picks up after. */
+/** The upload running now, including the waiting frames it picks up after. */
 let running = null;
 /** Only the newest frame waits behind the running upload. */
-let waiting = null;
+let waiting = [];
+/** At most this many frames wait (a flush may queue two that both matter). */
+const MAX_WAITING_FRAMES = 2;
 /** Board text added in this session, newest last (for previousText). */
 let boardText = "";
 /** Normalized texts already added in this session, with their chunk's video time. */
@@ -28,7 +30,7 @@ function setActiveSession(lectureSessionId) {
         return;
     }
     activeSessionId = lectureSessionId;
-    waiting = null;
+    waiting = [];
     boardText = "";
     addedTexts = new Map();
     emptyReadings = 0;
@@ -56,7 +58,7 @@ function handleFailure(failure) {
     if (failure.errorKind === "quota_exceeded" || failure.errorKind === "free_tier_paused") {
         const resetsAt = Date.parse(failure.resetsAt ?? "");
         blockedUntil = Number.isFinite(resetsAt) ? resetsAt : Date.now() + FALLBACK_BLOCK_MS;
-        waiting = null;
+        waiting = [];
     }
 }
 async function upload(frame) {
@@ -109,8 +111,7 @@ async function upload(frame) {
     frame.onReading?.(frame.videoTime);
 }
 async function run(first) {
-    for (let frame = first; frame; frame = waiting) {
-        waiting = null;
+    for (let frame = first; frame; frame = waiting.shift()) {
         try {
             await upload(frame);
         }
@@ -120,13 +121,17 @@ async function run(first) {
     }
     running = null;
 }
-/** Uploads now, or replaces the frame waiting behind the running upload. */
-function queueFrame(frame) {
+/**
+ * Uploads now, or waits behind the running upload. A new frame replaces the
+ * waiting ones; with `keepWaiting`, it waits after them instead (the flush's
+ * frame from before a panel opened, then the current one).
+ */
+function queueFrame(frame, keepWaiting = false) {
     if (frame.lectureSessionId !== activeSessionId) {
         return;
     }
     if (running) {
-        waiting = frame;
+        waiting = keepWaiting ? [...waiting, frame].slice(-MAX_WAITING_FRAMES) : [frame];
         return;
     }
     running = run(frame);

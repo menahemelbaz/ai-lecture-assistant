@@ -555,8 +555,11 @@ cross-origin). Only the video's rectangle, cropped locally, is sent.
   sends `BOARD_STATE`: the picture's rectangle inside the viewport (CSS px,
   letterbox bars removed), viewport size, devicePixelRatio, currentTime,
   playbackRate, paused, visibility, and the rectangles of the extension's own
-  rendered UI over the video (clipped, ≤ 10; in element fullscreen only UI
-  inside the fullscreen element counts). Also sent while paused and right
+  rendered UI over the video (the buttons, panels and error banner
+  themselves, not wrappers; painted only: `checkVisibility`, or an ancestor
+  walk before Chrome 121; clipped, ≤ 10; in element fullscreen only UI
+  inside the fullscreen element counts). With `boardDebugFrames`, the page
+  console logs each masked element. Also sent while paused and right
   before ask / summary / quiz topics, so a panel that just opened is masked.
 - Background: accepts `BOARD_STATE` only from the top frame of the active
   capture tab of the current session (finite numbers, ≤ 10 UI rectangles),
@@ -579,6 +582,22 @@ cross-origin). Only the video's rectangle, cropped locally, is sent.
   at once; on pause; min 20 s between sends; after 5 readings in a row
   without content, 3 min between sends until one has content; a frame
   ≤ 0.03 from the last sent is not sent. At most one encode per check.
+  Last clean frame: the newest crop with no UI masked (reused from pending /
+  calmest encodes, else encoded ≤ every 10 s while calm and unmasked). When
+  our UI is over the video (e.g. the chat panel while asking), a clean frame
+  ≤ 3 min old whose unmasked cells match (≤ 0.03) is used instead: for the
+  pending and calmest pictures, the pause and flush sends ("flush (clean
+  frame)") and the on-screen match. For choosing the calmest picture, masked
+  cells count as changed.
+  Snapshot before a panel: opening the chat, summary or quiz panel first
+  sends `BOARD_SNAPSHOT` (same checks as `BOARD_STATE`, fresh page state);
+  the offscreen document draws the board at once, replies, then encodes it
+  ("preOpenFrame"; the panel waits ≤ 300 ms). Flush with our UI over the
+  video: the preOpenFrame (≤ 3 min old) is sent as "flush (before panel)";
+  if the visible cells changed ≥ 0.1 since, the current masked frame follows
+  as "flush (masked)" (the uploader keeps both). The on-screen line names the
+  preOpenFrame's chunk unless the visible part changed ≥ 0.25. Without a
+  snapshot, the last clean frame rule applies.
 - Uploader (`src/offscreen/boardUploader.ts`): one request at a time, only
   the newest frame waits; `previousText` = last ≤ 4000 chars of board text
   added this session. New text (deduped: normalized text already added, or

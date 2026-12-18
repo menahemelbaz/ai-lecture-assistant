@@ -9,7 +9,7 @@ import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
 import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
-import { isBoardCaptureEnabled, MAX_BOARD_UI_RECTS } from "./config/board.js";
+import { isBoardCaptureEnabled, isBoardDebugFramesEnabled, MAX_BOARD_UI_RECTS, } from "./config/board.js";
 /**
  * Consent to sending lecture data through the extension's server. Written by
  * the options page (src/options/options.ts uses the same key).
@@ -395,12 +395,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Tells the page to report the video's state for board capture.
             if (response.ok && !response.requiresSessionConfirmation) {
                 response.boardCapture = await isBoardCaptureEnabled();
+                response.boardDebugFrames = response.boardCapture && (await isBoardDebugFramesEnabled());
             }
             return response;
         }
         // Board capture: the recorded video's position and playback, from the
-        // top frame of the tab that owns the current lecture session.
-        if (msg && msg.type === "BOARD_STATE") {
+        // top frame of the tab that owns the current lecture session. A
+        // snapshot also takes the board before one of our panels opens.
+        if (msg && (msg.type === "BOARD_STATE" || msg.type === "BOARD_SNAPSHOT")) {
             const tabId = sender.tab?.id;
             const lectureSessionId = TranscriptStore.getCurrentSessionId();
             if (tabId === undefined ||
@@ -412,7 +414,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 !(await isBoardCaptureEnabled())) {
                 return { ok: false, error: "Not accepted" };
             }
-            await TabCaptureController.forwardBoardState(msg.boardState, lectureSessionId);
+            if (msg.type === "BOARD_SNAPSHOT") {
+                await TabCaptureController.takeBoardSnapshot(msg.boardState, lectureSessionId);
+            }
+            else {
+                await TabCaptureController.forwardBoardState(msg.boardState, lectureSessionId);
+            }
             return { ok: true };
         }
         if (msg && msg.type === "STOP_RECORDING") {

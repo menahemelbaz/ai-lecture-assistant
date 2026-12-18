@@ -183,6 +183,29 @@ async function forwardBoardState(
 }
 
 /**
+ * Asks the offscreen board watcher to take the board now, before one of our
+ * panels opens over it. Resolves once the picture is drawn (it is encoded
+ * afterwards). Best effort.
+ */
+async function takeBoardSnapshot(
+  boardState: BoardPageState,
+  lectureSessionId: string,
+): Promise<void> {
+  try {
+    if (await hasOffscreenDocument()) {
+      await sendRuntimeMessage<InternalCaptureResponse>({
+        type: "BOARD_SNAPSHOT_INTERNAL",
+        target: "offscreen",
+        boardState,
+        lectureSessionId,
+      });
+    }
+  } catch (error) {
+    console.debug("Could not take the board snapshot:", error);
+  }
+}
+
+/**
  * Runs the summary request in the offscreen document: it can take over 30 s,
  * and Chrome terminates a service worker whose fetch takes that long.
  * Returns null when there is no offscreen document (capture is not active), or
@@ -232,6 +255,7 @@ export const TabCaptureController = {
   stopTabCapturePath,
   flushPendingAudio,
   forwardBoardState,
+  takeBoardSnapshot,
   requestSummary,
   notifyAccountChanged,
 };

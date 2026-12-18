@@ -31,11 +31,14 @@ export interface BoardFrame {
 
 let activeSessionId: string | null = null;
 
-/** The upload running now, including the waiting frame it picks up after. */
+/** The upload running now, including the waiting frames it picks up after. */
 let running: Promise<void> | null = null;
 
 /** Only the newest frame waits behind the running upload. */
-let waiting: BoardFrame | null = null;
+let waiting: BoardFrame[] = [];
+
+/** At most this many frames wait (a flush may queue two that both matter). */
+const MAX_WAITING_FRAMES = 2;
 
 /** Board text added in this session, newest last (for previousText). */
 let boardText = "";
@@ -56,7 +59,7 @@ function setActiveSession(lectureSessionId: string | null): void {
   }
 
   activeSessionId = lectureSessionId;
-  waiting = null;
+  waiting = [];
   boardText = "";
   addedTexts = new Map();
   emptyReadings = 0;
@@ -92,7 +95,7 @@ function handleFailure(failure: ServerFailure): void {
     const resetsAt = Date.parse(failure.resetsAt ?? "");
 
     blockedUntil = Number.isFinite(resetsAt) ? resetsAt : Date.now() + FALLBACK_BLOCK_MS;
-    waiting = null;
+    waiting = [];
   }
 }
 
@@ -162,9 +165,7 @@ async function upload(frame: BoardFrame): Promise<void> {
 }
 
 async function run(first: BoardFrame): Promise<void> {
-  for (let frame: BoardFrame | null = first; frame; frame = waiting) {
-    waiting = null;
-
+  for (let frame: BoardFrame | undefined = first; frame; frame = waiting.shift()) {
     try {
       await upload(frame);
     } catch (error) {
@@ -175,14 +176,18 @@ async function run(first: BoardFrame): Promise<void> {
   running = null;
 }
 
-/** Uploads now, or replaces the frame waiting behind the running upload. */
-function queueFrame(frame: BoardFrame): void {
+/**
+ * Uploads now, or waits behind the running upload. A new frame replaces the
+ * waiting ones; with `keepWaiting`, it waits after them instead (the flush's
+ * frame from before a panel opened, then the current one).
+ */
+function queueFrame(frame: BoardFrame, keepWaiting = false): void {
   if (frame.lectureSessionId !== activeSessionId) {
     return;
   }
 
   if (running) {
-    waiting = frame;
+    waiting = keepWaiting ? [...waiting, frame].slice(-MAX_WAITING_FRAMES) : [frame];
     return;
   }
 

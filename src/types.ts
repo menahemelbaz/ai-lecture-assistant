@@ -18,6 +18,7 @@ type ExtensionMessageType =
   | "TRANSCRIPTION_ERROR"
   | "AUDIO_SILENCE"
   | "BOARD_STATE"
+  | "BOARD_SNAPSHOT"
   | "BOARD_TEXT"
   | "GET_SESSION_TOKEN"
   | "SESSION_REJECTED"
@@ -31,6 +32,7 @@ type ExtensionMessageType =
   | "STOP_TAB_CAPTURE_INTERNAL"
   | "FLUSH_AUDIO_INTERNAL"
   | "BOARD_STATE_INTERNAL"
+  | "BOARD_SNAPSHOT_INTERNAL"
   | "GENERATE_SUMMARY_INTERNAL"
   | "ACCOUNT_CHANGED_INTERNAL";
 
@@ -185,8 +187,9 @@ interface ExtensionMessage {
    */
   silent?: boolean;
   /**
-   * BOARD_STATE (content -> background) and BOARD_STATE_INTERNAL (background
-   * -> offscreen, with lectureSessionId).
+   * BOARD_STATE / BOARD_SNAPSHOT (content -> background) and
+   * BOARD_STATE_INTERNAL / BOARD_SNAPSHOT_INTERNAL (background -> offscreen,
+   * with lectureSessionId). A snapshot is taken before a panel opens.
    */
   boardState?: BoardPageState;
   /**
@@ -230,6 +233,8 @@ interface RecordingResponse {
   active?: boolean;
   /** START_RECORDING: board capture is on, so the page should report BOARD_STATE. */
   boardCapture?: boolean;
+  /** START_RECORDING: dev only, log the masked extension UI in the page console. */
+  boardDebugFrames?: boolean;
 }
 
 /** Response returned after requesting a lecture summary. */

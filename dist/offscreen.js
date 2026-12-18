@@ -55,6 +55,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             }
             return { ok: true };
         }
+        if (message.type === "BOARD_SNAPSHOT_INTERNAL") {
+            if (message.boardState) {
+                BoardWatcher.takeSnapshot(message.boardState, message.lectureSessionId);
+            }
+            return { ok: true };
+        }
         if (message.type === "ACCOUNT_CHANGED_INTERNAL") {
             StreamUploader.clearUploadBlock();
             BoardUploader.clearBlock();
