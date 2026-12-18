@@ -103,8 +103,26 @@ interface BoardPageState {
   playbackRate: number;
   paused: boolean;
   visibilityState: DocumentVisibilityState;
-  /** The extension's own UI covers part of the video: frames must not be read. */
-  overlayIntersects: boolean;
+  /**
+   * The extension's own rendered UI over the video (CSS px, clipped to `rect`,
+   * at most MAX_BOARD_UI_RECTS). These areas are painted black before a frame
+   * is compared or sent.
+   */
+  uiRects: ViewportRect[];
+}
+
+/**
+ * Board capture: what is on screen when an AI request is made. Returned by the
+ * offscreen document's flush (FLUSH_AUDIO_INTERNAL).
+ */
+interface BoardOnScreen {
+  /** Video time (s) now. */
+  videoTime: number;
+  /**
+   * Video time (s) of the board chunk ("[Board m:ss]") that matches the
+   * screen, or null when none does.
+   */
+  boardVideoTime: number | null;
 }
 
 /** The server's reading of one board frame (POST /v1/board). */
@@ -176,6 +194,11 @@ interface ExtensionMessage {
    * capture.
    */
   boardCapture?: boolean;
+  /**
+   * START_TAB_CAPTURE_INTERNAL: dev only, log every sent board frame as an
+   * image in the offscreen console.
+   */
+  boardDebugFrames?: boolean;
   /** BOARD_TEXT: video time (s) of the frame the text was read from. */
   videoTime?: number;
   /** GENERATE_SUMMARY_INTERNAL only. */
@@ -222,6 +245,8 @@ interface SummaryResponse {
 interface InternalCaptureResponse {
   ok: boolean;
   error?: string;
+  /** FLUSH_AUDIO_INTERNAL: what is on screen now, while board capture is active. */
+  onScreen?: BoardOnScreen | null;
 }
 
 /**

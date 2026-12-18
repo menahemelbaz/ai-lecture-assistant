@@ -173,12 +173,12 @@ async function getTabStream(streamId, withVideo) {
     }
     return await navigator.mediaDevices.getUserMedia({ audio, video: false });
 }
-async function startTabCapture(streamId, boardCapture = false) {
+async function startTabCapture(streamId, boardCapture = false, boardDebugFrames = false) {
     await stopTabCapture();
     capturedStream = await getTabStream(streamId, boardCapture);
     const videoTrack = capturedStream.getVideoTracks()[0];
     if (videoTrack) {
-        BoardWatcher.attach(videoTrack);
+        BoardWatcher.attach(videoTrack, boardDebugFrames);
     }
     // Route the captured audio back to the output so the tab remains audible.
     audioContext = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });

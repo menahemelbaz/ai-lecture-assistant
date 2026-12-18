@@ -20,6 +20,13 @@ export interface BoardFrame {
   /** Video time (s) when the frame was taken. */
   videoTime: number;
   lectureSessionId: string;
+  /**
+   * Called after a successful reading with the video time of the board chunk
+   * that holds this frame's text (just added, or added before with the same
+   * text), or null when the frame has no usable text. Not called when the
+   * frame fails or is replaced by a newer one before its upload.
+   */
+  onReading?: (boardVideoTime: number | null) => void;
 }
 
 let activeSessionId: string | null = null;
@@ -33,8 +40,8 @@ let waiting: BoardFrame | null = null;
 /** Board text added in this session, newest last (for previousText). */
 let boardText = "";
 
-/** Normalized texts already added in this session. */
-let addedTexts = new Set<string>();
+/** Normalized texts already added in this session, with their chunk's video time. */
+let addedTexts = new Map<string, number>();
 
 /** Readings in a row without content (the watcher backs off after a few). */
 let emptyReadings = 0;
@@ -51,7 +58,7 @@ function setActiveSession(lectureSessionId: string | null): void {
   activeSessionId = lectureSessionId;
   waiting = null;
   boardText = "";
-  addedTexts = new Set();
+  addedTexts = new Map();
   emptyReadings = 0;
 }
 
@@ -125,19 +132,22 @@ async function upload(frame: BoardFrame): Promise<void> {
 
   if (!text) {
     emptyReadings += 1;
+    frame.onReading?.(null);
     return;
   }
 
   emptyReadings = 0;
 
   const key = normalize(text);
+  const addedAt = addedTexts.get(key);
 
-  if (addedTexts.has(key) || isOnlyUnclear(text)) {
+  if (addedAt !== undefined || isOnlyUnclear(text)) {
     console.debug("Board text not added: repeated or unreadable.");
+    frame.onReading?.(addedAt ?? null);
     return;
   }
 
-  addedTexts.add(key);
+  addedTexts.set(key, frame.videoTime);
   boardText = `${boardText}\n\n${text}`.slice(-MAX_PREVIOUS_TEXT_CHARS);
 
   // Awaited, so a flush returns only after the text is stored.
@@ -147,6 +157,8 @@ async function upload(frame: BoardFrame): Promise<void> {
     videoTime: frame.videoTime,
     lectureSessionId: frame.lectureSessionId,
   });
+
+  frame.onReading?.(frame.videoTime);
 }
 
 async function run(first: BoardFrame): Promise<void> {
@@ -177,9 +189,22 @@ function queueFrame(frame: BoardFrame): void {
   running = run(frame);
 }
 
-/** Resolves when no board upload is running or waiting. */
-function waitForIdle(): Promise<void> {
-  return running ?? Promise.resolve();
+/** Resolves when no board upload is running or waiting, or after `timeoutMs`. */
+async function waitForIdle(timeoutMs: number): Promise<void> {
+  if (!running) {
+    return;
+  }
+
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  await Promise.race([
+    running,
+    new Promise<void>((resolve) => {
+      timeoutId = setTimeout(resolve, timeoutMs);
+    }),
+  ]);
+
+  clearTimeout(timeoutId);
 }
 
 export const BoardUploader = {

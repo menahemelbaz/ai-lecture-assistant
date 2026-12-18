@@ -594,6 +594,9 @@ function requestQuizTopics(
   setQuizFooter();
   renderStatus(body, "loading", loadingText);
 
+  // The board flush masks this panel only if the page reports it first.
+  BoardState.report();
+
   chrome.runtime.sendMessage(
     { type: "QUIZ_TOPICS" },
     (response: QuizTopicsResponse | undefined) => {
@@ -996,6 +999,9 @@ window.Controller = {
         `;
       }
     }
+
+    // The board flush masks this panel only if the page reports it first.
+    BoardState.report();
 
     chrome.runtime.sendMessage(
       {
@@ -1568,6 +1574,9 @@ window.Controller = {
     const token = ++summaryRequestToken;
     setSummaryExportEnabled(false);
     renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
+
+    // The board flush masks this panel only if the page reports it first.
+    BoardState.report();
 
     chrome.runtime.sendMessage({ type: "GENERATE_SUMMARY" }, (response: SummaryResponse) => {
       const failed = !!chrome.runtime.lastError;

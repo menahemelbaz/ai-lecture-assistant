@@ -26,6 +26,7 @@ chrome.runtime.onMessage.addListener(
         await AudioCaptureController.startTabCapture(
           message.streamId,
           message.boardCapture === true,
+          message.boardDebugFrames === true,
         );
 
         return { ok: true };
@@ -62,9 +63,12 @@ chrome.runtime.onMessage.addListener(
 
       // Audio and board in parallel; the background bounds the total wait.
       if (message.type === "FLUSH_AUDIO_INTERNAL") {
-        await Promise.all([AudioCaptureController.flushPendingAudio(), BoardWatcher.flush()]);
+        const [, onScreen] = await Promise.all([
+          AudioCaptureController.flushPendingAudio(),
+          BoardWatcher.flush(),
+        ]);
 
-        return { ok: true };
+        return { ok: true, onScreen };
       }
 
       if (message.type === "BOARD_STATE_INTERNAL") {

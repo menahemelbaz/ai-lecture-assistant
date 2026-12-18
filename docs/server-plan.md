@@ -535,7 +535,9 @@ Not yet re-run on the same screenshots after the fix (owner).
 
 Off for users: `BOARD_CAPTURE_ENABLED = false` in `src/config/board.ts`. Dev
 override: `chrome.storage.local.set({ boardCaptureDev: true })` in the service
-worker console (read when capture is armed). No consent / options UI /
+worker console (read when capture is armed). Dev frame preview:
+`chrome.storage.local.set({ boardDebugFrames: true })` logs every sent frame as
+an image (with size and reason) in the offscreen console. No consent / options UI /
 `PRIVACY.md` / version bump yet (B3).
 
 **Decision:** frames come only from tabCapture (the capture already used for
@@ -552,21 +554,31 @@ cross-origin). Only the video's rectangle, cropped locally, is sent.
   rate change / fullscreen / visibility (scroll and resize after 250 ms)
   sends `BOARD_STATE`: the picture's rectangle inside the viewport (CSS px,
   letterbox bars removed), viewport size, devicePixelRatio, currentTime,
-  playbackRate, paused, visibility and whether the extension's own UI
-  covers the video.
+  playbackRate, paused, visibility, and the rectangles of the extension's own
+  rendered UI over the video (clipped, ≤ 10; in element fullscreen only UI
+  inside the fullscreen element counts). Also sent while paused and right
+  before ask / summary / quiz topics, so a panel that just opened is masked.
 - Background: accepts `BOARD_STATE` only from the top frame of the active
-  capture tab of the current session, and forwards it to the offscreen
-  document with the session id (`BOARD_STATE_INTERNAL`).
-- Offscreen watcher (`src/offscreen/boardWatcher.ts`): every 2.5 s, if the
-  state is < 6 s old, playing, visible, ≥ 50 % of the video in view and not
-  covered by our UI: crop, 64×36 grayscale thumbnail, mean absolute
-  difference vs the previous and the pending thumbnail. Stable 4 s → keep
-  one JPEG crop ("pending"). Send rules: big change (≥ 0.08) → the pending
-  frame (may skip the 20 s gap, max 3 per 60 s); gradual writing (≥ 0.03 vs
-  the last sent, ≥ 60 s since it); on pause and before ask / summary / quiz;
-  the first stable picture of a session at once; min 20 s between sends;
-  after 5 readings in a row without content, 3 min between sends until one
-  has content; a frame almost identical to the last sent is not sent.
+  capture tab of the current session (finite numbers, ≤ 10 UI rectangles),
+  and forwards it to the offscreen document with the session id
+  (`BOARD_STATE_INTERNAL`).
+- Offscreen watcher (`src/offscreen/boardWatcher.ts`), revised after the
+  first real test (Dec 18, 2026): every 2.5 s, if the state is < 6 s old,
+  playing, visible and ≥ 50 % of the video in view: crop (the viewport is
+  fitted into the track like `object-fit: contain`: one scale, centered,
+  black bars; mapping logged when it changes), paint our UI black (skip only
+  if it covers > 40 %), 128×72 grayscale thumbnail. Change = fraction of
+  16×9 grid cells whose mean difference (after removing the median
+  brightness shift) exceeds 0.03; masked cells are not compared. Calm
+  (≤ 0.08) for 4 s → keep a JPEG crop as "pending" (always the latest stable
+  picture). Send rules: big change (≥ 0.25 vs pending) → the pending frame,
+  i.e. what was there before (may skip the 20 s gap, max 3 per 60 s);
+  gradual writing (≥ 0.1 vs the last sent, ≥ 60 s since it); no stable
+  picture in a minute (moving lecturer) → the calmest picture of that
+  minute if ≥ 0.1 vs the last sent; the first stable picture of a session
+  at once; on pause; min 20 s between sends; after 5 readings in a row
+  without content, 3 min between sends until one has content; a frame
+  ≤ 0.03 from the last sent is not sent. At most one encode per check.
 - Uploader (`src/offscreen/boardUploader.ts`): one request at a time, only
   the newest frame waits; `previousText` = last ≤ 4000 chars of board text
   added this session. New text (deduped: normalized text already added, or
@@ -576,14 +588,30 @@ cross-origin). Only the video's rectangle, cropped locally, is sent.
   transcript. `quota_exceeded` / `free_tier_paused` stop board frames until
   `resetsAt`; other errors drop the frame. No banner, no retry, audio
   unaffected.
-- Flush: `FLUSH_AUDIO_INTERNAL` runs the audio flush and the board flush in
-  parallel, inside the existing 5 s background bound.
+- Flush: `FLUSH_AUDIO_INTERNAL` runs the audio flush (≤ 5 s) and the board
+  flush in parallel (background bound 12 s). The board flush looks at the
+  screen now (also when paused); if it differs from the last sent frame
+  (≥ 0.1) it sends the matching pending frame or a fresh crop (no 20 s gap,
+  3/min cap), then waits ≤ 10 s for the reading. No upload → no wait.
+- On screen now: the offscreen document remembers the `[Board m:ss]` chunk of
+  the last sent frame with text (a repeated text maps to its existing chunk)
+  and, if the screen still matches that frame (< 0.25 changed), returns it.
+  Ask, summary and quiz topics get one final line, not stored:
+  `[On screen now at video time m:ss: Board m:ss]` (or without the board
+  part). No request schema change. Quiz questions get no line (no flush).
 - Server: the summary, ask and quiz prompts explain the `[Board mm:ss]`
-  lines.
+  lines and the final `[On screen now …]` line ("this", "the formula below"
+  usually mean that board text; never mention the markers).
 
-**Open (owner's manual test):** real track sizes (window / fullscreen,
-HiDPI), whether the thresholds fit real slides and whiteboards, frames per
-lecture hour and their cost.
+**First real test (Dec 18, 2026, production server):** pipeline works end to
+end. Found: a moving lecturer kept the old mean-difference measure above the
+stable limit (first send at 415 s); fullscreen was always skipped (our UI was
+counted although not rendered); half-screen crops were wrong (letterboxed
+track mapped with separate x/y scales). Fixed as described above.
+
+**Open (owner's manual test):** the revised thresholds on real slides and
+whiteboards, the crop in half screen / fullscreen (with `boardDebugFrames`),
+frames per lecture hour and their cost.
 
 ## Things the owner does (outside the code)
 

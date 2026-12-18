@@ -71,6 +71,11 @@ interface Window {
   BoardState: {
     track(video: HTMLVideoElement): void;
     stop(): void;
+    /**
+     * Reports now (no-op when no video is tracked). Called right before an AI
+     * request, so a panel that just opened is masked in the board flush.
+     */
+    report(): void;
   };
 
   ContentUI: {

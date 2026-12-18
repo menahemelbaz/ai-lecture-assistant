@@ -419,6 +419,8 @@ function requestQuizTopics(loadingText, onResponse) {
     const token = ++quizRequestToken;
     setQuizFooter();
     renderStatus(body, "loading", loadingText);
+    // The board flush masks this panel only if the page reports it first.
+    BoardState.report();
     chrome.runtime.sendMessage({ type: "QUIZ_TOPICS" }, (response) => {
         const failed = !!chrome.runtime.lastError;
         if (token !== quizRequestToken) {
@@ -717,6 +719,8 @@ window.Controller = {
         `;
             }
         }
+        // The board flush masks this panel only if the page reports it first.
+        BoardState.report();
         chrome.runtime.sendMessage({
             type: "ASK_LECTURE",
             question,
@@ -1142,6 +1146,8 @@ window.Controller = {
         const token = ++summaryRequestToken;
         setSummaryExportEnabled(false);
         renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
+        // The board flush masks this panel only if the page reports it first.
+        BoardState.report();
         chrome.runtime.sendMessage({ type: "GENERATE_SUMMARY" }, (response) => {
             const failed = !!chrome.runtime.lastError;
             // The lecture or the panel changed while waiting.

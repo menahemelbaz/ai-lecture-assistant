@@ -17,9 +17,12 @@ const MATH_FORMATTING_INSTRUCTION = `Formatting of mathematics: wrap EVERY mathe
 
 /**
  * Board capture adds what was read from the slide or board to the transcript,
- * each as "[Board mm:ss]" (or "[Board h:mm:ss]") followed by the text.
+ * each as "[Board mm:ss]" (or "[Board h:mm:ss]") followed by the text. Ask,
+ * summary and quiz-topic requests may end with one "[On screen now ...]" line
+ * (added by the extension per request, never stored). Static text, so the
+ * prompt prefix stays cacheable.
  */
-const BOARD_LINES_INSTRUCTION = `Lines starting with [Board mm:ss] contain text read from the slide, whiteboard or tablet at that time in the video: use them as lecture content together with the spoken transcript, and never mention these markers.`;
+const BOARD_LINES_INSTRUCTION = `Lines starting with [Board mm:ss] contain text read from the slide, whiteboard or tablet at that time in the video: use them as lecture content together with the spoken transcript, and never mention these markers. A final line "[On screen now at video time mm:ss: Board mm:ss]" (or "[On screen now at video time mm:ss]" without a board) tells what the student is looking at now: that moment of the video and, when given, the board text with that [Board mm:ss] label. In a student's question, words like "this", "here" or "the formula below..." usually refer to that board text. The on-screen line is not lecture content; never mention it or its markers either.`;
 
 /**
  * Chat prompt. The transcript is wrapped in explicit delimiters so it is

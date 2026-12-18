@@ -15,7 +15,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
                     error: "Missing streamId",
                 };
             }
-            await AudioCaptureController.startTabCapture(message.streamId, message.boardCapture === true);
+            await AudioCaptureController.startTabCapture(message.streamId, message.boardCapture === true, message.boardDebugFrames === true);
             return { ok: true };
         }
         if (message.type === "PAUSE_TAB_CAPTURE_INTERNAL") {
@@ -43,8 +43,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         // Audio and board in parallel; the background bounds the total wait.
         if (message.type === "FLUSH_AUDIO_INTERNAL") {
-            await Promise.all([AudioCaptureController.flushPendingAudio(), BoardWatcher.flush()]);
-            return { ok: true };
+            const [, onScreen] = await Promise.all([
+                AudioCaptureController.flushPendingAudio(),
+                BoardWatcher.flush(),
+            ]);
+            return { ok: true, onScreen };
         }
         if (message.type === "BOARD_STATE_INTERNAL") {
             if (message.boardState) {

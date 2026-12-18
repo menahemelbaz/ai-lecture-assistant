@@ -222,7 +222,11 @@ async function getTabStream(streamId: string, withVideo: boolean): Promise<Media
   return await navigator.mediaDevices.getUserMedia({ audio, video: false });
 }
 
-async function startTabCapture(streamId: string, boardCapture = false): Promise<void> {
+async function startTabCapture(
+  streamId: string,
+  boardCapture = false,
+  boardDebugFrames = false,
+): Promise<void> {
   await stopTabCapture();
 
   capturedStream = await getTabStream(streamId, boardCapture);
@@ -230,7 +234,7 @@ async function startTabCapture(streamId: string, boardCapture = false): Promise<
   const videoTrack = capturedStream.getVideoTracks()[0];
 
   if (videoTrack) {
-    BoardWatcher.attach(videoTrack);
+    BoardWatcher.attach(videoTrack, boardDebugFrames);
   }
 
   // Route the captured audio back to the output so the tab remains audible.

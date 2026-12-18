@@ -16,8 +16,8 @@ let running = null;
 let waiting = null;
 /** Board text added in this session, newest last (for previousText). */
 let boardText = "";
-/** Normalized texts already added in this session. */
-let addedTexts = new Set();
+/** Normalized texts already added in this session, with their chunk's video time. */
+let addedTexts = new Map();
 /** Readings in a row without content (the watcher backs off after a few). */
 let emptyReadings = 0;
 /** Set while the board_frames quota (or the free tier) is used up. */
@@ -30,7 +30,7 @@ function setActiveSession(lectureSessionId) {
     activeSessionId = lectureSessionId;
     waiting = null;
     boardText = "";
-    addedTexts = new Set();
+    addedTexts = new Map();
     emptyReadings = 0;
 }
 /** The user signed in or out: the previous account's quota no longer applies. */
@@ -86,15 +86,18 @@ async function upload(frame) {
         `, ${emptyReadings + (text ? 0 : 1)} empty in a row`);
     if (!text) {
         emptyReadings += 1;
+        frame.onReading?.(null);
         return;
     }
     emptyReadings = 0;
     const key = normalize(text);
-    if (addedTexts.has(key) || isOnlyUnclear(text)) {
+    const addedAt = addedTexts.get(key);
+    if (addedAt !== undefined || isOnlyUnclear(text)) {
         console.debug("Board text not added: repeated or unreadable.");
+        frame.onReading?.(addedAt ?? null);
         return;
     }
-    addedTexts.add(key);
+    addedTexts.set(key, frame.videoTime);
     boardText = `${boardText}\n\n${text}`.slice(-MAX_PREVIOUS_TEXT_CHARS);
     // Awaited, so a flush returns only after the text is stored.
     await sendToBackground({
@@ -103,6 +106,7 @@ async function upload(frame) {
         videoTime: frame.videoTime,
         lectureSessionId: frame.lectureSessionId,
     });
+    frame.onReading?.(frame.videoTime);
 }
 async function run(first) {
     for (let frame = first; frame; frame = waiting) {
@@ -127,9 +131,19 @@ function queueFrame(frame) {
     }
     running = run(frame);
 }
-/** Resolves when no board upload is running or waiting. */
-function waitForIdle() {
-    return running ?? Promise.resolve();
+/** Resolves when no board upload is running or waiting, or after `timeoutMs`. */
+async function waitForIdle(timeoutMs) {
+    if (!running) {
+        return;
+    }
+    let timeoutId;
+    await Promise.race([
+        running,
+        new Promise((resolve) => {
+            timeoutId = setTimeout(resolve, timeoutMs);
+        }),
+    ]);
+    clearTimeout(timeoutId);
 }
 export const BoardUploader = {
     setActiveSession,

@@ -344,6 +344,7 @@ export const TranscriptStore = {
   startNewTranscriptSession,
   appendTranscript,
   appendBoardText,
+  formatVideoTime,
   appendChatExchange,
   getChatHistory,
   getFullTranscript,

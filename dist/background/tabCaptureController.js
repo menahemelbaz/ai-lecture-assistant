@@ -1,4 +1,4 @@
-import { isBoardCaptureEnabled } from "../config/board.js";
+import { isBoardCaptureEnabled, isBoardDebugFramesEnabled } from "../config/board.js";
 /** Converts Chrome's callback-based messaging API into a typed Promise. */
 function sendRuntimeMessage(message) {
     return new Promise((resolve, reject) => {
@@ -45,6 +45,7 @@ async function startTabCapturePath(tabId) {
         target: "offscreen",
         streamId,
         boardCapture: await isBoardCaptureEnabled(),
+        boardDebugFrames: await isBoardDebugFramesEnabled(),
     });
     if (!response.ok) {
         throw new Error(response.error || "Failed to start offscreen tab capture");
@@ -97,31 +98,41 @@ async function stopTabCapturePath() {
         await closeOffscreenDocumentIfOpen();
     }
 }
-/** Upper bound for transcribing buffered audio before an AI request. */
-const FLUSH_TIMEOUT_MS = 5000;
 /**
- * Sends the buffered audio for transcription and waits for pending uploads, so
- * the next AI request covers what was just said. Best effort: it returns after
- * at most FLUSH_TIMEOUT_MS and never throws.
+ * Outer bound for the flush before an AI request. The offscreen document
+ * bounds the audio part at 5 s (FLUSH_WAIT_MS) and the board part at 10 s
+ * (BOARD_FLUSH_WAIT_MS); both run in parallel and return as soon as nothing
+ * is left to wait for.
+ */
+const FLUSH_TIMEOUT_MS = 12000;
+/**
+ * Sends the buffered audio for transcription, sends the board on screen if it
+ * is not in the transcript yet, and waits for both, so the next AI request
+ * covers what was just said and shown. Best effort: it returns after at most
+ * FLUSH_TIMEOUT_MS and never throws. Returns what is on screen now while
+ * board capture is active, otherwise null.
  */
 async function flushPendingAudio() {
     const flush = async () => {
-        if (await hasOffscreenDocument()) {
-            await sendRuntimeMessage({
-                type: "FLUSH_AUDIO_INTERNAL",
-                target: "offscreen",
-            });
+        if (!(await hasOffscreenDocument())) {
+            return null;
         }
+        const response = await sendRuntimeMessage({
+            type: "FLUSH_AUDIO_INTERNAL",
+            target: "offscreen",
+        });
+        return response?.onScreen ?? null;
     };
     let timeoutId;
     const timeout = new Promise((resolve) => {
-        timeoutId = setTimeout(resolve, FLUSH_TIMEOUT_MS);
+        timeoutId = setTimeout(() => resolve(null), FLUSH_TIMEOUT_MS);
     });
     try {
-        await Promise.race([flush(), timeout]);
+        return await Promise.race([flush(), timeout]);
     }
     catch (error) {
         console.warn("Could not flush buffered audio:", error);
+        return null;
     }
     finally {
         clearTimeout(timeoutId);

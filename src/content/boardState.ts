@@ -2,15 +2,25 @@
 // how it plays, so the offscreen document can crop the tab's frames to it.
 // Runs only while the background says board capture is on (top frame only).
 
-/** How often the state is sent while the video plays (the offscreen check interval). */
+/**
+ * How often the state is sent (the offscreen check interval). Also while
+ * paused, so the extension UI rectangles stay current for the board flush
+ * before an AI request.
+ */
 const BOARD_STATE_INTERVAL_MS = 2500;
 
 /** Scroll and resize fire often; their reports are combined over this delay. */
 const BOARD_STATE_SETTLE_MS = 250;
 
-/** The extension's own UI: frames are not read while any of it covers the video. */
+/**
+ * The extension's own UI. Where it is drawn over the video, the offscreen
+ * document paints the frame black, so it is never sent or compared.
+ */
 const EXTENSION_UI_SELECTOR =
   "#wrapper-main-button, #secondary-buttons, .la-panel, #lecture-capture-error";
+
+/** Most UI rectangles sent per report; the background's cap (MAX_BOARD_UI_RECTS) matches. */
+const MAX_UI_RECTS = 10;
 
 let boardVideo: HTMLVideoElement | null = null;
 let boardTimerId: number | null = null;
@@ -57,8 +67,16 @@ function clipToViewport(rect: ViewportRect): ViewportRect {
   };
 }
 
-function rectsIntersect(a: ViewportRect, b: ViewportRect): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** The part of `rect` inside `area`, or null if they do not overlap. */
+function intersect(rect: ViewportRect, area: ViewportRect): ViewportRect | null {
+  const left = Math.max(rect.x, area.x);
+  const top = Math.max(rect.y, area.y);
+  const right = Math.min(rect.x + rect.width, area.x + area.width);
+  const bottom = Math.min(rect.y + rect.height, area.y + area.height);
+
+  return right > left && bottom > top
+    ? { x: left, y: top, width: right - left, height: bottom - top }
+    : null;
 }
 
 function isShown(element: HTMLElement): boolean {
@@ -67,15 +85,33 @@ function isShown(element: HTMLElement): boolean {
   return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0;
 }
 
-/** Whether any of the extension's own UI is drawn over the given area. */
-function extensionUiCovers(area: ViewportRect): boolean {
-  return Array.from(document.querySelectorAll<HTMLElement>(EXTENSION_UI_SELECTOR)).some(
-    (element) => {
-      const box = element.getBoundingClientRect();
+/**
+ * The extension's own UI drawn over the given area, clipped to it. In element
+ * fullscreen only the fullscreen element and its contents are rendered, so
+ * UI outside it is ignored.
+ */
+function extensionUiRects(area: ViewportRect): ViewportRect[] {
+  const fullscreenElement = document.fullscreenElement;
+  const rects: ViewportRect[] = [];
 
-      return box.width > 0 && box.height > 0 && isShown(element) && rectsIntersect(box, area);
-    },
-  );
+  for (const element of Array.from(document.querySelectorAll<HTMLElement>(EXTENSION_UI_SELECTOR))) {
+    if (fullscreenElement && !fullscreenElement.contains(element)) {
+      continue;
+    }
+
+    const box = element.getBoundingClientRect();
+    const covered = box.width > 0 && box.height > 0 && isShown(element) && intersect(box, area);
+
+    if (covered) {
+      rects.push(covered);
+    }
+
+    if (rects.length === MAX_UI_RECTS) {
+      break;
+    }
+  }
+
+  return rects;
 }
 
 function reportBoardState(): void {
@@ -99,7 +135,7 @@ function reportBoardState(): void {
     playbackRate: video.playbackRate,
     paused: video.paused || video.ended,
     visibilityState: document.visibilityState,
-    overlayIntersects: rect.width > 0 && rect.height > 0 && extensionUiCovers(rect),
+    uiRects: rect.width > 0 && rect.height > 0 ? extensionUiRects(rect) : [],
   };
 
   chrome.runtime.sendMessage({ type: "BOARD_STATE", boardState }, () => {
@@ -138,7 +174,7 @@ function stopBoardState(): void {
   boardVideo = null;
 }
 
-/** Reports the recorded video's state: on playback changes, and regularly while it plays. */
+/** Reports the recorded video's state: on playback changes, and regularly. */
 function trackBoardVideo(video: HTMLVideoElement): void {
   if (boardVideo === video) {
     reportBoardState();
@@ -161,11 +197,7 @@ function trackBoardVideo(video: HTMLVideoElement): void {
   document.addEventListener("fullscreenchange", reportBoardState, { signal });
   document.addEventListener("visibilitychange", reportBoardState, { signal });
 
-  boardTimerId = window.setInterval(() => {
-    if (!video.paused && !video.ended) {
-      reportBoardState();
-    }
-  }, BOARD_STATE_INTERVAL_MS);
+  boardTimerId = window.setInterval(reportBoardState, BOARD_STATE_INTERVAL_MS);
 
   reportBoardState();
 }
@@ -173,4 +205,5 @@ function trackBoardVideo(video: HTMLVideoElement): void {
 window.BoardState = {
   track: trackBoardVideo,
   stop: stopBoardState,
+  report: reportBoardState,
 };

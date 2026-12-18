@@ -9,7 +9,7 @@ import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
 import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
-import { isBoardCaptureEnabled } from "./config/board.js";
+import { isBoardCaptureEnabled, MAX_BOARD_UI_RECTS } from "./config/board.js";
 /**
  * Consent to sending lecture data through the extension's server. Written by
  * the options page (src/options/options.ts uses the same key).
@@ -101,15 +101,22 @@ async function updateSilenceNotice(silent, lectureSessionId) {
 function isFiniteNumber(value) {
     return typeof value === "number" && Number.isFinite(value);
 }
+function isViewportRect(value) {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const rect = value;
+    return ([rect.x, rect.y, rect.width, rect.height].every(isFiniteNumber) &&
+        rect.width >= 0 &&
+        rect.height >= 0);
+}
 /** Accepts a page state only with the expected fields and finite numbers. */
 function isBoardPageState(value) {
     if (!value || typeof value !== "object") {
         return false;
     }
     const state = value;
-    const rect = state.rect;
-    return (!!rect &&
-        [rect.x, rect.y, rect.width, rect.height].every(isFiniteNumber) &&
+    return (isViewportRect(state.rect) &&
         [
             state.visibleFraction,
             state.innerWidth,
@@ -121,7 +128,9 @@ function isBoardPageState(value) {
         state.innerWidth > 0 &&
         state.innerHeight > 0 &&
         typeof state.paused === "boolean" &&
-        typeof state.overlayIntersects === "boolean" &&
+        Array.isArray(state.uiRects) &&
+        state.uiRects.length <= MAX_BOARD_UI_RECTS &&
+        state.uiRects.every(isViewportRect) &&
         typeof state.visibilityState === "string");
 }
 /** Ends capture, deletes the lecture data and removes the UI from the tab. */
@@ -243,14 +252,26 @@ async function getTranscriptForTab(requesterTabId) {
     }
     return TranscriptStore.getFullTranscript();
 }
+/**
+ * Board capture: one final line telling the model what is on screen now, so
+ * "this" or "the formula below" can be resolved. Sent with the request only,
+ * never stored in the transcript.
+ */
+function describeOnScreen(onScreen) {
+    const now = TranscriptStore.formatVideoTime(onScreen.videoTime);
+    return onScreen.boardVideoTime === null
+        ? `[On screen now at video time ${now}]`
+        : `[On screen now at video time ${now}: Board ${TranscriptStore.formatVideoTime(onScreen.boardVideoTime)}]`;
+}
 const LECTURE_CHANGED_RESPONSE = {
     ok: false,
     error: "The lecture changed while this was being prepared. Please try again.",
 };
 /**
  * Runs a request that covers the lecture up to now: transcribes the audio
- * still buffered, then calls `run` with the tab's transcript (null when the
- * tab owns no session). The result is dropped if the lecture changed in the
+ * still buffered and reads the board on screen, then calls `run` with the
+ * tab's transcript (null when the tab owns no session), plus a final
+ * "[On screen now ...]" line while board capture is active. The result is dropped if the lecture changed in the
  * meantime, so an answer about one lecture never reaches another.
  */
 async function runWithLatestTranscript(tabId, run) {
@@ -260,13 +281,15 @@ async function runWithLatestTranscript(tabId, run) {
     return await runLongTask(async () => {
         const ownsSession = tabId !== undefined && tabId === TranscriptStore.getActiveTabId();
         const lectureSessionId = TranscriptStore.getCurrentSessionId();
+        let onScreen = null;
         if (ownsSession) {
-            await TabCaptureController.flushPendingAudio();
+            onScreen = await TabCaptureController.flushPendingAudio();
             if (TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
                 return LECTURE_CHANGED_RESPONSE;
             }
         }
-        const response = await run(await getTranscriptForTab(tabId));
+        const transcript = await getTranscriptForTab(tabId);
+        const response = await run(transcript && onScreen ? `${transcript}\n\n${describeOnScreen(onScreen)}` : transcript);
         if (ownsSession && TranscriptStore.getCurrentSessionId() !== lectureSessionId) {
             return LECTURE_CHANGED_RESPONSE;
         }

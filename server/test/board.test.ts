@@ -467,5 +467,7 @@ test("board: summary, ask and quiz prompts explain the [Board mm:ss] lines", () 
   ]) {
     assert.match(prompt, /Lines starting with \[Board mm:ss\] contain text read from the slide/);
     assert.match(prompt, /never mention these markers/);
+    assert.match(prompt, /\[On screen now at video time mm:ss: Board mm:ss\]/);
+    assert.match(prompt, /usually refer to that board text/);
   }
 });

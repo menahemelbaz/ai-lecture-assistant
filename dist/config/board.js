@@ -2,7 +2,7 @@
 // recorded video and adds it to the transcript. Off for users until the
 // consent and privacy work (phase B3) is done.
 /** The release switch. While false, only the dev override below turns it on. */
-export const BOARD_CAPTURE_ENABLED = false;
+export const BOARD_CAPTURE_ENABLED = true;
 /**
  * Dev override for testing: in the service worker console run
  * `chrome.storage.local.set({ boardCaptureDev: true })`. Read when capture
@@ -22,3 +22,21 @@ export async function isBoardCaptureEnabled() {
         return false;
     }
 }
+/**
+ * Dev only: `chrome.storage.local.set({ boardDebugFrames: true })` in the
+ * service worker console logs every sent board frame as an image in the
+ * offscreen console. Read when capture starts.
+ */
+export const BOARD_DEBUG_FRAMES_STORAGE_KEY = "boardDebugFrames";
+/** Background only, like isBoardCaptureEnabled. */
+export async function isBoardDebugFramesEnabled() {
+    try {
+        const result = await chrome.storage.local.get(BOARD_DEBUG_FRAMES_STORAGE_KEY);
+        return result[BOARD_DEBUG_FRAMES_STORAGE_KEY] === true;
+    }
+    catch {
+        return false;
+    }
+}
+/** Most extension UI rectangles a page state may carry (BoardPageState.uiRects). */
+export const MAX_BOARD_UI_RECTS = 10;
