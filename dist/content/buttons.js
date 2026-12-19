@@ -36,6 +36,12 @@ function attachFloatingButtonGlobalListeners() {
             Buttons.closeSecondaryButtons();
         }
     });
+    // A click inside a cross-origin iframe (e.g. an embedded video player) never
+    // reaches the pointerdown listener above, but it moves focus away from this
+    // window, so close the menu on blur as well.
+    window.addEventListener("blur", () => {
+        Buttons.closeSecondaryButtons();
+    });
     window.addEventListener("resize", () => {
         const wrapper = document.getElementById("wrapper-main-button");
         if (wrapper) {
@@ -179,16 +185,12 @@ window.Buttons = {
         container.appendChild(summaryButton);
         container.appendChild(askButton);
         container.appendChild(quizButton);
-        // The wrapper combines the main trigger and secondary actions for hover behavior.
+        // The wrapper holds the main button and the secondary actions it opens and closes.
         const wrapper = document.createElement("div");
         wrapper.id = "wrapper-main-button";
         const mainButton = Buttons.createMainButton();
         wrapper.appendChild(mainButton);
         wrapper.appendChild(container);
-        // Restores the original hover-out behavior after the menu was opened by click.
-        wrapper.addEventListener("mouseleave", () => {
-            Buttons.closeSecondaryButtons();
-        });
         document.body.appendChild(wrapper);
         setupMainButtonInteraction(wrapper, mainButton);
         attachFloatingButtonGlobalListeners();
