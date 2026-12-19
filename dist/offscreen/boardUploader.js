@@ -24,6 +24,8 @@ let addedTexts = new Map();
 let emptyReadings = 0;
 /** Set while the board_frames quota (or the free tier) is used up. */
 let blockedUntil = 0;
+/** Raised by stop(): a reading requested before it is discarded when it arrives. */
+let generation = 0;
 /** Switches to a lecture session (null: none); its board text starts empty. */
 function setActiveSession(lectureSessionId) {
     if (lectureSessionId === activeSessionId) {
@@ -34,6 +36,14 @@ function setActiveSession(lectureSessionId) {
     boardText = "";
     addedTexts = new Map();
     emptyReadings = 0;
+}
+/**
+ * Board capture was turned off: drop the waiting frames and discard the
+ * reading of the upload already running (its request cannot be taken back).
+ */
+function stop() {
+    generation += 1;
+    waiting = [];
 }
 /** The user signed in or out: the previous account's quota no longer applies. */
 function clearBlock() {
@@ -65,6 +75,7 @@ async function upload(frame) {
     if (frame.lectureSessionId !== activeSessionId) {
         return;
     }
+    const startedIn = generation;
     if (isBlocked(Date.now())) {
         console.debug("Board frame dropped: the board quota is used up.");
         return;
@@ -75,7 +86,7 @@ async function upload(frame) {
         mimeType: "image/jpeg",
         ...(previousText ? { previousText } : {}),
     });
-    if (frame.lectureSessionId !== activeSessionId) {
+    if (frame.lectureSessionId !== activeSessionId || startedIn !== generation) {
         return;
     }
     if (!result.ok) {
@@ -152,6 +163,7 @@ async function waitForIdle(timeoutMs) {
 }
 export const BoardUploader = {
     setActiveSession,
+    stop,
     clearBlock,
     isBlocked,
     emptyReadingsInARow,

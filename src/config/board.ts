@@ -1,27 +1,38 @@
 // Board capture (2.1.0): reads the slide / whiteboard / tablet content of the
-// recorded video and adds it to the transcript. Off for users until the
-// consent and privacy work (phase B3) is done.
+// recorded video and adds it to the transcript. On only with the privacy
+// consent and while the user's "Read slides and board" switch is on.
 
-/** The release switch. While false, only the dev override below turns it on. */
-export const BOARD_CAPTURE_ENABLED = true;
+import { PRIVACY_CONSENT_STORAGE_KEY } from "./privacy.js";
 
 /**
- * Dev override for testing: in the service worker console run
- * `chrome.storage.local.set({ boardCaptureDev: true })`. Read when capture
- * starts, so it applies from the next armed capture.
+ * The user's "Read slides and board" switch (options page). Missing means on;
+ * only `false` turns it off. Turning it off stops board capture at once (the
+ * background listens for the change); turning it on applies from the next
+ * capture the user starts.
  */
-export const BOARD_CAPTURE_DEV_STORAGE_KEY = "boardCaptureDev";
+export const BOARD_CAPTURE_STORAGE_KEY = "boardCaptureEnabled";
 
-/** Background only: the offscreen document and content scripts have no access. */
+/** True if the stored switch value means on (missing = on). */
+export function isBoardSwitchOn(value: unknown): boolean {
+  return value !== false;
+}
+
+/**
+ * Board capture is allowed: privacy consent accepted and the switch on.
+ * Background and options page only (the offscreen document and content
+ * scripts have no access to chrome.storage.local).
+ */
 export async function isBoardCaptureEnabled(): Promise<boolean> {
-  if (BOARD_CAPTURE_ENABLED) {
-    return true;
-  }
-
   try {
-    const result = await chrome.storage.local.get(BOARD_CAPTURE_DEV_STORAGE_KEY);
+    const result = await chrome.storage.local.get([
+      PRIVACY_CONSENT_STORAGE_KEY,
+      BOARD_CAPTURE_STORAGE_KEY,
+    ]);
 
-    return result[BOARD_CAPTURE_DEV_STORAGE_KEY] === true;
+    return (
+      result[PRIVACY_CONSENT_STORAGE_KEY] === true &&
+      isBoardSwitchOn(result[BOARD_CAPTURE_STORAGE_KEY])
+    );
   } catch {
     return false;
   }

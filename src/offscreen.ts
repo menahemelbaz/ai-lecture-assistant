@@ -87,6 +87,13 @@ chrome.runtime.onMessage.addListener(
         return { ok: true };
       }
 
+      // The user turned board capture off; audio continues.
+      if (message.type === "STOP_BOARD_CAPTURE_INTERNAL") {
+        AudioCaptureController.stopBoardCapture();
+
+        return { ok: true };
+      }
+
       if (message.type === "ACCOUNT_CHANGED_INTERNAL") {
         StreamUploader.clearUploadBlock();
         BoardUploader.clearBlock();

@@ -796,7 +796,8 @@ function trySend(
   skipGap = false,
   keepWaiting = false,
 ): boolean {
-  if (sessionId === null || BoardUploader.isBlocked(now)) {
+  // Detached meanwhile (board capture turned off, or capture stopped).
+  if (!videoElement || sessionId === null || BoardUploader.isBlocked(now)) {
     return false;
   }
 

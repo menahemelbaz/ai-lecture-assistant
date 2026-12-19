@@ -3,6 +3,7 @@ import { StreamUploader } from "./streamUploader.js";
 import { measureSilence, type SilenceMeasurement } from "./silenceDetector.js";
 import { sendToBackground } from "./backgroundMessages.js";
 import { BoardWatcher } from "./boardWatcher.js";
+import { BoardUploader } from "./boardUploader.js";
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -352,6 +353,27 @@ async function flushPendingAudio(): Promise<void> {
 }
 
 /**
+ * Stops board capture for the rest of this capture: the watcher stops, frames
+ * not yet sent are dropped, a reading still running is discarded, and the
+ * video track is stopped and removed from the stream. The audio track and its
+ * processing are untouched. Only a new capture (startTabCapture) asks for the
+ * tab's video again.
+ */
+function stopBoardCapture(): void {
+  BoardWatcher.detach();
+  BoardUploader.stop();
+
+  if (!capturedStream) {
+    return;
+  }
+
+  for (const track of capturedStream.getVideoTracks()) {
+    track.stop();
+    capturedStream.removeTrack(track);
+  }
+}
+
+/**
  * Ends capture. The transcript is deleted on stop, so unsent audio is
  * discarded instead of using up the user's transcription minutes.
  */
@@ -388,5 +410,6 @@ export const AudioCaptureController = {
   holdTabCapture,
   resumeTabCapture,
   stopTabCapture,
+  stopBoardCapture,
   flushPendingAudio,
 };

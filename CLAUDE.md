@@ -68,8 +68,9 @@ the user's own key. The server-based version (2.0.0) is released in step 5 of
   transcript storage, and recording control
 - `src/config/` — `serverClient.ts` is the REST client for the server, used by
   the background and the offscreen document; `server.ts` holds the server URL
-  and the Google OAuth client ID; `board.ts` is the board-capture switch
-  (off; dev override `boardCaptureDev` in `chrome.storage.local`)
+  and the Google OAuth client ID; `privacy.ts` holds the privacy consent key;
+  `board.ts` decides whether board capture is on (consent plus the user's
+  "Read slides and board" switch, `boardCaptureEnabled`, missing = on)
 - `src/background/serverAuth.ts` — Google sign-in (launchWebAuthFlow) and the
   stored server session
 - `src/content/` — scripts injected into web pages
@@ -106,7 +107,8 @@ the user's own key. The server-based version (2.0.0) is released in step 5 of
   wait for `stateReady`; state that must survive goes in `chrome.storage`.
 - Audio chunks and transcripts carry their lecture session id. Text from a
   session that is no longer active must be rejected.
-- Audio capture requires the user's consent (`privacyConsentServerV1`).
+- Audio and board capture require the user's consent (`privacyConsentServerV2`,
+  key in `src/config/privacy.ts`).
 
 ## Security rules
 

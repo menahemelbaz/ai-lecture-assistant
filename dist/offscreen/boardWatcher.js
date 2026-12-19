@@ -536,7 +536,8 @@ function logDebugFrame(frame, reason, now) {
  * Returns true if the frame was sent or is the same as the last sent one.
  */
 function trySend(frame, reason, now, skipGap = false, keepWaiting = false) {
-    if (sessionId === null || BoardUploader.isBlocked(now)) {
+    // Detached meanwhile (board capture turned off, or capture stopped).
+    if (!videoElement || sessionId === null || BoardUploader.isBlocked(now)) {
         return false;
     }
     if (lastSent && changedFraction(frame.thumb, lastSent.thumb) <= SAME_FRACTION) {
