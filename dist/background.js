@@ -9,14 +9,14 @@ import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
 import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
-import { isBoardCaptureEnabled, isBoardDebugFramesEnabled, MAX_BOARD_UI_RECTS, } from "./config/board.js";
+import { BOARD_CAPTURE_STORAGE_KEY, isBoardCaptureEnabled, isBoardDebugFramesEnabled, isBoardSwitchOn, MAX_BOARD_UI_RECTS, } from "./config/board.js";
+import { hasPrivacyConsent, PRIVACY_CONSENT_STORAGE_KEY } from "./config/privacy.js";
 /**
- * Consent to sending lecture data through the extension's server. Written by
- * the options page (src/options/options.ts uses the same key).
+ * Left over from earlier versions: the user's own OpenAI key and its consent
+ * (1.x), and the 2.0.0 consent, which did not cover pictures of the video
+ * (those users accept the current consent again).
  */
-const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
-/** Left over from versions that used the user's own OpenAI key. */
-const OBSOLETE_STORAGE_KEYS = ["openaiApiKey", "privacyConsentAccepted"];
+const OBSOLETE_STORAGE_KEYS = ["openaiApiKey", "privacyConsentAccepted", "privacyConsentServerV1"];
 const OFFSCREEN_DOCUMENT_URL = chrome.runtime.getURL("offscreen.html");
 const OPTIONS_PAGE_URL = chrome.runtime.getURL("dist/options/options.html");
 /**
@@ -36,10 +36,6 @@ function isFromOffscreenDocument(sender) {
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }).catch((err) => {
     console.error("Failed to restrict local storage access:", err);
 });
-async function hasPrivacyConsent() {
-    const result = await chrome.storage.local.get(PRIVACY_CONSENT_STORAGE_KEY);
-    return result[PRIVACY_CONSENT_STORAGE_KEY] === true;
-}
 /**
  * Restores the persisted lecture state. The service worker is often stopped
  * between audio chunks, so every handler waits for this before it reads or
@@ -47,6 +43,7 @@ async function hasPrivacyConsent() {
  */
 const stateReady = TranscriptStore.loadTranscriptState()
     .then(() => RecordingController.restoreCaptureState())
+    .then(() => stopCaptureWithoutConsent())
     .catch((err) => {
     console.error("Failed to initialize background state:", err);
 });
@@ -148,6 +145,17 @@ async function stopCaptureInTab(tabId) {
     }
 }
 /**
+ * A capture that survived a worker restart continues only with the current
+ * privacy consent (normally withdrawing it already stopped the capture).
+ */
+async function stopCaptureWithoutConsent() {
+    const capture = await CaptureStore.getCaptureState();
+    if (capture && !(await hasPrivacyConsent())) {
+        console.warn("Capture stopped: the privacy consent is missing.");
+        await stopCaptureInTab(capture.tabId);
+    }
+}
+/**
  * After the account is deleted: stop any active capture (removing its UI) and
  * delete the stored transcript and chat, then let the offscreen document drop
  * the previous account's state.
@@ -178,6 +186,23 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
         }
     })().catch((error) => {
         console.error("Failed to stop capture after consent was withdrawn:", error);
+    });
+});
+// Turning "Read slides and board" off stops board capture at once; audio
+// continues. Turning it on applies from the next capture the user starts
+// (the tab's video is captured only when capture is armed).
+chrome.storage.onChanged.addListener((changes, areaName) => {
+    const change = changes[BOARD_CAPTURE_STORAGE_KEY];
+    if (areaName !== "local" || !change || isBoardSwitchOn(change.newValue)) {
+        return;
+    }
+    void (async () => {
+        await stateReady;
+        if (await CaptureStore.getCaptureState()) {
+            await TabCaptureController.stopBoardCapture();
+        }
+    })().catch((error) => {
+        console.error("Failed to stop board capture after it was turned off:", error);
     });
 });
 chrome.action.onClicked.addListener(async (tab) => {
@@ -375,6 +400,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 return {
                     ok: false,
                     error: "Could not identify the active tab",
+                };
+            }
+            // Recording needs the current privacy consent; without it the capture
+            // is ended, as when consent is withdrawn.
+            if (!(await hasPrivacyConsent())) {
+                if (await RecordingController.isActiveRecordingTab(tabId)) {
+                    await stopCaptureInTab(tabId);
+                }
+                return {
+                    ok: false,
+                    error: "Accept the privacy terms in the extension's settings to record.",
                 };
             }
             const lectureContext = msg.lectureContext;

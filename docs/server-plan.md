@@ -124,7 +124,7 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed Dec 12, 2026 |
 | 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | part A done; part B done (account deletion button, rate_limited handling, policy link, 2.0.0); store submission next |
 | 2.1.0 A | Board capture phase A: `POST /v1/board`, `board_frames` quota (migration 004), `scripts/board-test.mjs` feasibility test (server only) | code done Dec 16, 2026 (branch `board-a-feasibility`); real-screenshot test Dec 17, 2026: 13/13 ok, prompt fixed (see the phase A section) |
-| 2.1.0 B | Board capture phase B (extension): B1 silence detection (skip silent audio, "no sound" notice); B2 board frames from tabCapture into the transcript behind an internal switch; B3 consent, options, `PRIVACY.md`, store disclosure, version bump | B1 done (branch `board-b1-silence`); B2 code done Dec 2026 (branch `board-b2-capture`), off for users, manual test by the owner next; B3 not started |
+| 2.1.0 B | Board capture phase B (extension): B1 silence detection (skip silent audio, "no sound" notice); B2 board frames from tabCapture into the transcript behind an internal switch; B3 consent, options, `PRIVACY.md`, store disclosure, version bump | B1 done (branch `board-b1-silence`); B2 merged (PR #17); B3 code done Dec 18, 2026 (branch `board-b3-release`): consent V2, "Read slides and board" switch, `PRIVACY.md`, 2.1.0; store disclosure and manual test next |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test | — |
 
 ### Step 1b checklist (first real run)
@@ -331,6 +331,7 @@ until step 5 part A removed it.
 - **Consent and sign-in:** both are required to start capture. The consent has a
   new key (`privacyConsentServerV1`) because the data flow changed; withdrawing
   it stops an active capture. The old API key and consent are deleted on update.
+  (2.1.0 replaced it with `privacyConsentServerV2`, see "Phase B3".)
 
 **Manual test checklist** (unpacked build, see the root `README.md`):
 
@@ -528,17 +529,15 @@ Not yet re-run on the same screenshots after the fix (owner).
 - [x] Restrict the client `?detail` override: dev token only (B2).
 - [x] Frame resolution and JPEG quality (B2): width ≤ 1920 px (never
   upscaled), q0.8; over 600 KB → q0.6, then 1280 px.
-- [ ] Update `PRIVACY.md` (board frames sent to the server and OpenAI, not
+- [x] Update `PRIVACY.md` (board frames sent to the server and OpenAI, not
   stored) — B3.
 
 ## 2.1.0 board capture — Phase B2 (extension)
 
-Off for users: `BOARD_CAPTURE_ENABLED = false` in `src/config/board.ts`. Dev
-override: `chrome.storage.local.set({ boardCaptureDev: true })` in the service
-worker console (read when capture is armed). Dev frame preview:
+Since B3 on with consent and the user's switch (see "Phase B3"); the B2
+release flag and its `boardCaptureDev` override are gone. Dev frame preview:
 `chrome.storage.local.set({ boardDebugFrames: true })` logs every sent frame as
-an image (with size and reason) in the offscreen console. No consent / options UI /
-`PRIVACY.md` / version bump yet (B3).
+an image (with size and reason) in the offscreen console.
 
 **Decision:** frames come only from tabCapture (the capture already used for
 audio), on every site. The `<video>` element is never drawn (often
@@ -637,6 +636,32 @@ track mapped with separate x/y scales). Fixed as described above.
 **Open (owner's manual test):** the revised thresholds on real slides and
 whiteboards, the crop in half screen / fullscreen (with `boardDebugFrames`),
 frames per lecture hour and their cost.
+
+## 2.1.0 board capture — Phase B3 (release)
+
+**Decisions (owner, Dec 18, 2026):**
+
+- One new consent for everyone: `privacyConsentServerV2` (key in
+  `src/config/privacy.ts`, used by the background, the options page and
+  `src/config/board.ts`) covers audio and pictures of the video.
+  `privacyConsentServerV1` is in `OBSOLETE_STORAGE_KEYS` (removed on install /
+  update), so 2.0.0 users accept again. Clicking the action without consent
+  or session opens the options page, as before. A capture restored after a
+  worker restart, and every resume (`START_RECORDING`), is ended if the
+  consent is missing; withdrawing it stops capture as before.
+- User switch "Read slides and board" (options page, signed-in view, under
+  the consent; disabled without consent): `boardCaptureEnabled` in
+  `chrome.storage.local`, missing = on. `isBoardCaptureEnabled()` = consent
+  and switch not `false`.
+- Off during a capture: the background sends `STOP_BOARD_CAPTURE_INTERNAL`;
+  the offscreen document detaches the watcher, drops waiting frames, discards
+  the reading of an upload already running, and stops and removes the video
+  track (audio untouched). `BOARD_STATE` / `BOARD_SNAPSHOT` are rejected.
+- On during a capture: the tab's video is requested only when capture is
+  armed (action click), so it applies from the next capture started with the
+  action button; resume and a new lecture in the same capture keep the stream.
+- No board-frames meter on the options page.
+- Version 2.1.0 (manifest and root `package.json`); no new permissions.
 
 ## Things the owner does (outside the code)
 

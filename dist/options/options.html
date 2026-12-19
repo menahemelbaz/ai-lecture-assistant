@@ -31,9 +31,11 @@
             <label class="consent-row">
               <input id="privacy-consent" class="checkbox" type="checkbox" />
               <span class="consent-text" id="consent-text">
-                I understand that audio captured from the selected tab, its transcript, and the
-                questions I submit are sent through the AI Lecture Assistant server to OpenAI to
-                provide the study features. The server does not store audio or transcripts.
+                I understand that audio from the selected tab, its transcript, the questions I
+                submit, and pictures of the lecture video (to read slides and the board) are sent
+                through the AI Lecture Assistant server to OpenAI to provide the study features.
+                Pictures may show people or anything displayed over the video. The server does not
+                store audio, pictures or transcripts.
               </span>
             </label>
             <a
@@ -77,7 +79,8 @@
           <p class="message" id="sign-in-message" role="status"></p>
         </div>
 
-        <!-- Signed in: account, usage, notice, the same consent block, then account deletion. -->
+        <!-- Signed in: account, usage, notice, the same consent block, the board switch, then
+             account deletion. -->
         <div id="account-signed-in" class="card-body" hidden>
           <div class="account-row">
             <span class="avatar" id="account-avatar" aria-hidden="true"></span>
@@ -113,6 +116,27 @@
           <hr class="divider" />
 
           <!-- The consent block is placed here by options.ts. -->
+
+          <div class="board-setting" id="board-setting">
+            <label class="switch-row">
+              <span class="switch-label">
+                <span class="switch-title">Read slides and board</span>
+                <span class="switch-help" id="board-capture-help">
+                  Reads slides and board writing from the lecture video and adds them to the
+                  transcript. Uses pictures of the video.
+                </span>
+              </span>
+              <input
+                id="board-capture"
+                class="switch"
+                type="checkbox"
+                role="switch"
+                aria-describedby="board-capture-help"
+                disabled
+              />
+            </label>
+            <p class="message is-error" id="board-capture-status" role="status"></p>
+          </div>
 
           <div class="delete-account" id="delete-account">
             <button id="delete-account-button" class="btn-text btn-danger-text" type="button">

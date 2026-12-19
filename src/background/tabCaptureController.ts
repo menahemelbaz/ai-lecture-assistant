@@ -206,6 +206,24 @@ async function takeBoardSnapshot(
 }
 
 /**
+ * The user turned board capture off: the offscreen document stops the board
+ * watcher, drops frames not yet sent and stops the tab's video track. Audio
+ * capture continues. Best effort, like the other board messages.
+ */
+async function stopBoardCapture(): Promise<void> {
+  try {
+    if (await hasOffscreenDocument()) {
+      await sendRuntimeMessage<InternalCaptureResponse>({
+        type: "STOP_BOARD_CAPTURE_INTERNAL",
+        target: "offscreen",
+      });
+    }
+  } catch (error) {
+    console.warn("Could not stop board capture:", error);
+  }
+}
+
+/**
  * Runs the summary request in the offscreen document: it can take over 30 s,
  * and Chrome terminates a service worker whose fetch takes that long.
  * Returns null when there is no offscreen document (capture is not active), or
@@ -256,6 +274,7 @@ export const TabCaptureController = {
   flushPendingAudio,
   forwardBoardState,
   takeBoardSnapshot,
+  stopBoardCapture,
   requestSummary,
   notifyAccountChanged,
 };

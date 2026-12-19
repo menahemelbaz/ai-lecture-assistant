@@ -1,15 +1,14 @@
 import { formatResetTime } from "../background/errorMessages.js";
-
-/**
- * Consent to sending lecture data through the extension's server. The
- * background reads the same key and stops capture when it is removed.
- */
-const PRIVACY_CONSENT_STORAGE_KEY = "privacyConsentServerV1";
+import { BOARD_CAPTURE_STORAGE_KEY, isBoardSwitchOn } from "../config/board.js";
+import { PRIVACY_CONSENT_STORAGE_KEY } from "../config/privacy.js";
 
 // ---- Page state (null: not known yet) ----
 
 let isSignedIn: boolean | null = null;
 let hasConsent: boolean | null = null;
+/** The "Read slides and board" switch (missing in storage = on). */
+let boardCaptureOn = true;
+let savingBoardCapture = false;
 let signingIn = false;
 let signingOut = false;
 /** Account deletion: the in-card confirmation is open / the request is running. */
@@ -154,20 +153,20 @@ function renderNotice(): void {
 
 /**
  * The single consent block sits first in the signed-out view and, in the
- * signed-in view, just above account deletion.
+ * signed-in view, just above the board switch.
  */
 function placeConsentBlock(signedIn: boolean): void {
   const block = byId("consent-block");
   const signedOutView = byId("account-signed-out");
   const signedInView = byId("account-signed-in");
-  const deleteSection = byId("delete-account");
+  const boardSetting = byId("board-setting");
 
-  if (!block || !signedOutView || !signedInView || !deleteSection) {
+  if (!block || !signedOutView || !signedInView || !boardSetting) {
     return;
   }
 
   if (signedIn && block.parentElement !== signedInView) {
-    signedInView.insertBefore(block, deleteSection);
+    signedInView.insertBefore(block, boardSetting);
   } else if (!signedIn && block.parentElement !== signedOutView) {
     signedOutView.prepend(block);
   }
@@ -227,7 +226,22 @@ function render(): void {
 
   renderUsage();
   renderNotice();
+  renderBoardCapture();
   renderDeleteAccount();
+}
+
+/** The switch shows its stored value, but can be changed only with consent. */
+function renderBoardCapture(): void {
+  const toggle = byId<HTMLInputElement>("board-capture");
+
+  if (!toggle) {
+    return;
+  }
+
+  const available = hasConsent === true;
+  toggle.checked = boardCaptureOn;
+  toggle.disabled = !available || savingBoardCapture;
+  toggle.closest(".switch-row")?.classList.toggle("is-disabled", !available);
 }
 
 function renderDeleteAccount(): void {
@@ -291,6 +305,42 @@ async function saveConsent(checkbox: HTMLInputElement): Promise<void> {
   }
 
   render();
+}
+
+// ---- Read slides and board ----
+// Stored only when changed; missing means on. The background stops board
+// capture at once when it is turned off.
+
+async function loadBoardCapture(): Promise<void> {
+  try {
+    const result = await chrome.storage.local.get(BOARD_CAPTURE_STORAGE_KEY);
+    boardCaptureOn = isBoardSwitchOn(result[BOARD_CAPTURE_STORAGE_KEY]);
+    setText("board-capture-status", "");
+  } catch (err) {
+    console.error("Error loading the board setting:", err);
+    setText("board-capture-status", "Error loading this setting.");
+  }
+
+  render();
+}
+
+async function saveBoardCapture(toggle: HTMLInputElement): Promise<void> {
+  const on = toggle.checked;
+
+  savingBoardCapture = true;
+  render();
+
+  try {
+    await chrome.storage.local.set({ [BOARD_CAPTURE_STORAGE_KEY]: on });
+    boardCaptureOn = on;
+    setText("board-capture-status", "");
+  } catch (err) {
+    console.error("Error updating the board setting:", err);
+    setText("board-capture-status", "Error updating this setting.");
+  } finally {
+    savingBoardCapture = false;
+    render();
+  }
 }
 
 // ---- Account (Google sign-in for the server) ----
@@ -463,4 +513,11 @@ const consentCheckbox = byId("privacy-consent");
 if (consentCheckbox instanceof HTMLInputElement) {
   void loadConsent(consentCheckbox);
   consentCheckbox.addEventListener("change", () => void saveConsent(consentCheckbox));
+}
+
+const boardCaptureToggle = byId("board-capture");
+
+if (boardCaptureToggle instanceof HTMLInputElement) {
+  void loadBoardCapture();
+  boardCaptureToggle.addEventListener("change", () => void saveBoardCapture(boardCaptureToggle));
 }
