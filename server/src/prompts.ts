@@ -22,7 +22,7 @@ const MATH_FORMATTING_INSTRUCTION = `Formatting of mathematics: wrap EVERY mathe
  * (added by the extension per request, never stored). Static text, so the
  * prompt prefix stays cacheable.
  */
-const BOARD_LINES_INSTRUCTION = `Lines starting with [Board mm:ss] contain text read from the slide, whiteboard or tablet at that time in the video: use them as lecture content together with the spoken transcript, and never mention these markers. A final line "[On screen now at video time mm:ss: Board mm:ss]" (or "[On screen now at video time mm:ss]" without a board) tells what the student is looking at now: that moment of the video and, when given, the board text with that [Board mm:ss] label. In a student's question, words like "this", "here" or "the formula below..." usually refer to that board text. The on-screen line is not lecture content; never mention it or its markers either.`;
+const BOARD_LINES_INSTRUCTION = `Lines starting with [Board mm:ss] contain text read from the slide, whiteboard or tablet at that time in the video: use them as lecture content together with the spoken transcript, and never mention these markers. [Board] text is already in reading order and its arrows point in the direction of the logical implication; when explaining a chain of implications, follow that direction and never reverse it. A final line "[On screen now at video time mm:ss: Board mm:ss]" (or "[On screen now at video time mm:ss]" without a board) tells what the student is looking at now: that moment of the video and, when given, the board text with that [Board mm:ss] label. In a student's question, words like "this", "here" or "the formula below..." usually refer to that board text. The on-screen line is not lecture content; never mention it or its markers either.`;
 
 /**
  * Chat prompt. The transcript is wrapped in explicit delimiters so it is
@@ -291,6 +291,16 @@ What to extract:
 - Hebrew and other right-to-left text: write each line in its natural reading
   order (as a reader reads it), as normal logical-order text. Keep mixed
   Hebrew / English / math lines in that same reading order.
+- Arrows on a right-to-left line: arrows connecting steps (single or double,
+  including hand-drawn ones) point in the reading direction. An arrow pointing
+  LEFT on a Hebrew line means "what comes before it in reading order implies
+  what comes after it": write it as $\\Rightarrow$ (plain arrow:
+  $\\rightarrow$). An arrow pointing against the reading direction (RIGHT)
+  becomes $\\Leftarrow$ / $\\leftarrow$. A two-headed arrow stays
+  $\\Leftrightarrow$. Formulas written left to right inside a Hebrew line (e.g.
+  $m^2 = 2n^2$, $a < b$) are transcribed as written; never mirror their symbols.
+  Example: a Hebrew line whose double arrows all point LEFT is written as
+  "$\\Rightarrow$ ($m^2$ זוגי) $\\Rightarrow$ ($m$ זוגי) $\\Rightarrow$ $m = 2k$".
 - Diagrams, graphs, drawings and pictures: do not redraw them. Write a short
   description in brackets, e.g. [Diagram: a parabola with its vertex at (0,0)].
   Still transcribe readable labels and formulas next to them.
