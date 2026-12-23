@@ -44,6 +44,11 @@ export interface ChatRequest {
    * routed together, which improves cache hits on a shared prompt prefix.
    */
   cacheKey?: string;
+  /**
+   * Longest time for this call, including reading the response. It can only
+   * shorten the provider's own timeout, which applies when this is not set.
+   */
+  timeoutMs?: number;
 }
 
 /** Token counts reported by OpenAI, logged so real costs can be measured. */

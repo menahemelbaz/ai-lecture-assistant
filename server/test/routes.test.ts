@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
-import { AUTH, devUserId, makeApp, makeFakeAi, makeWav, TEST_ENV, textOf } from "./helpers.js";
+import {
+  AUTH,
+  devUserId,
+  isQuizCheck,
+  makeApp,
+  makeFakeAi,
+  makeWav,
+  quizCheckReply,
+  TEST_ENV,
+  textOf,
+} from "./helpers.js";
 
 async function newQuizSet(store: MemoryUsageStore): Promise<string> {
   const now = new Date();
@@ -169,7 +179,10 @@ test("quiz topics are parsed and capped at four", async () => {
 });
 
 test("quiz question puts the transcript before the changing parts", async () => {
-  const ai = makeFakeAi({ chatText: JSON.stringify(VALID_QUESTION) });
+  const ai = makeFakeAi({
+    chatText: (request) =>
+      isQuizCheck(request) ? quizCheckReply() : JSON.stringify(VALID_QUESTION),
+  });
   const store = new MemoryUsageStore();
   const app = makeApp(ai, {}, { store });
 
@@ -192,6 +205,12 @@ test("quiz question puts the transcript before the changing parts", async () => 
   assert.ok(prompt.startsWith("Lecture transcript:"));
   assert.ok(prompt.indexOf(LECTURE) < prompt.indexOf("Topic to quiz on"));
   assert.ok(prompt.includes("- שאלה קודמת"));
+
+  // The check that follows has the same layout.
+  assert.equal(ai.chatCalls.length, 2);
+  const checkPrompt = textOf(ai.chatCalls[1].messages[1]);
+  assert.ok(checkPrompt.startsWith("Lecture transcript:"));
+  assert.ok(checkPrompt.indexOf(LECTURE) < checkPrompt.indexOf("Question to check"));
 });
 
 test("quiz question with two correct options is rejected", async () => {

@@ -1,8 +1,8 @@
 // Manual end-to-end check against a running server with a real OpenAI key.
-// Calls every endpoint once and prints the result and timing, so the first
-// real run shows whether OpenAI accepts the request parameters. Quiz questions
-// use the quizSetId returned by quiz topics; today's usage is printed at the
-// end (each run uses 3 AI actions and the chunk's audio seconds).
+// Calls every endpoint and prints the result and timing, so the first real run
+// shows whether OpenAI accepts the request parameters. All 5 quiz questions of
+// one set are asked, on its first topic, and printed in full; today's usage is
+// printed at the end (each run uses 3 AI actions and the chunk's audio seconds).
 //
 // Usage (server running in another terminal with `npm run dev`):
 //   node --env-file=.env scripts/smoke.mjs <chunk.wav> [transcript.txt]
@@ -27,14 +27,19 @@ if (!TOKEN || !wavPath) {
 
 const auth = { authorization: `Bearer ${TOKEN}` };
 
-async function call(name, path, init) {
+/** Prints the start of the JSON body, or what `print` makes of a success. */
+async function call(name, path, init, print) {
   const started = Date.now();
   const res = await fetch(BASE_URL + path, init);
   const body = await res.json().catch(() => ({}));
   const ms = Date.now() - started;
 
   console.log(`\n=== ${name}: HTTP ${res.status} in ${ms} ms`);
-  console.log(JSON.stringify(body, null, 2).slice(0, 1500));
+  if (print && res.ok) {
+    print(body);
+  } else {
+    console.log(JSON.stringify(body, null, 2).slice(0, 1500));
+  }
 
   return body;
 }
@@ -45,6 +50,19 @@ function postJson(path, payload) {
     headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify(payload),
   };
+}
+
+function printQuizQuestion(body) {
+  if (!body.enoughContent) {
+    console.log("(not enough content)");
+    return;
+  }
+
+  console.log(body.question);
+  body.options.forEach((option, index) => {
+    console.log(`\n${option.isCorrect ? "[X]" : "[ ]"} ${index + 1}. ${option.text}`);
+    console.log(`      ${option.explanation}`);
+  });
 }
 
 const wav = await readFile(wavPath);
@@ -82,18 +100,28 @@ const topics = await call(
 );
 
 if (topics.enoughContent && topics.quizSetId && topics.topics?.length) {
-  // Two questions on different topics of the same set: the second shows
-  // whether prompt_cache_key gives cached tokens when the topic changes.
-  for (const topic of topics.topics.slice(0, 2)) {
-    await call(
-      "quiz question",
+  // A whole set on one topic, like the extension: each request names the
+  // earlier questions, so every question angle is used once.
+  const topic = topics.topics[0];
+  const previousQuestions = [];
+  console.log(`\n(quiz topic: ${topic}; [X] marks the correct option)`);
+
+  for (let number = 1; number <= 5; number++) {
+    const result = await call(
+      `quiz question ${number}/5`,
       "/v1/quiz/question",
       postJson("/v1/quiz/question", {
         quizSetId: topics.quizSetId,
         transcript,
         topic,
+        previousQuestions,
       }),
+      printQuizQuestion,
     );
+
+    if (result.question) {
+      previousQuestions.push(result.question);
+    }
   }
 }
 

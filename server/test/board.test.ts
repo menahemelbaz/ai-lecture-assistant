@@ -10,6 +10,7 @@ import { detectImageType } from "../src/image.js";
 import { parseBoardResult } from "../src/routes/board.js";
 import {
   buildAskMessages,
+  buildQuizCheckMessages,
   buildQuizQuestionMessages,
   buildQuizTopicsMessages,
   buildSummaryMessages,
@@ -464,6 +465,7 @@ test("board: summary, ask and quiz prompts explain the [Board mm:ss] lines", () 
     all(buildAskMessages("q", transcript)),
     all(buildQuizTopicsMessages(transcript)),
     all(buildQuizQuestionMessages("topic", transcript)),
+    all(buildQuizCheckMessages(transcript, "q", ["a", "b", "c", "d"])),
   ]) {
     assert.match(prompt, /Lines starting with \[Board mm:ss\] contain text read from the slide/);
     assert.match(prompt, /never mention these markers/);

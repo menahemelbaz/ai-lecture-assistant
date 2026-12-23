@@ -76,6 +76,17 @@ export interface ServerConfig {
     maxAgeMs: number;
   };
   /**
+   * Time budget of POST /v1/quiz/question, which makes 2 to 4 model calls. The
+   * extension aborts after 28 s and its service worker needs a response within
+   * 30 s.
+   */
+  quizQuestionTime: {
+    /** All model calls together; each call gets only what is left of it. */
+    totalMs: number;
+    /** A second attempt (question + check) starts only with at least this left. */
+    minSecondAttemptMs: number;
+  };
+  /**
    * Requests per window (fixed window per key, in memory; see rateLimit.ts).
    * Normal use is ~2 transcription uploads a minute plus retries and a few
    * feature calls, so the per-user limit leaves wide headroom.
@@ -100,6 +111,8 @@ export interface ServerConfig {
     summary: ReasoningSettings;
     quizTopics: ReasoningSettings;
     quizQuestion: ReasoningSettings;
+    /** Checks each generated quiz question before it is returned. */
+    quizCheck: ReasoningSettings;
     board: ReasoningSettings;
   };
   board: {
@@ -278,6 +291,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       maxQuestions: 5,
       maxAgeMs: 2 * 60 * 60 * 1000,
     },
+    quizQuestionTime: {
+      totalMs: 24_000,
+      minSecondAttemptMs: 12_000,
+    },
     rateLimits: {
       windowMs: 60_000,
       perUser: readInt(env, "RATE_LIMIT_PER_USER_PER_MINUTE", 60),
@@ -294,6 +311,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       summary: { effort: "low", maxCompletionTokens: 6000 },
       quizTopics: { effort: "none", maxCompletionTokens: 600 },
       quizQuestion: { effort: "low", maxCompletionTokens: 2000 },
+      quizCheck: {
+        effort: readChoice(
+          env,
+          "QUIZ_CHECK_REASONING_EFFORT",
+          ["none", "low", "medium", "high"] as const,
+          "medium",
+        ),
+        maxCompletionTokens: 4000,
+      },
       board: {
         effort: readChoice(
           env,

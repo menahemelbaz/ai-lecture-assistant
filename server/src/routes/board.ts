@@ -26,6 +26,7 @@ import type { FastifyInstance } from "fastify";
 import type { ImageDetail } from "../ai.js";
 import { sendAiError, sendError } from "../errors.js";
 import { base64Length, BOARD_IMAGE_TYPES, detectImageType, type BoardImageType } from "../image.js";
+import { parseModelJson } from "../modelJson.js";
 import { buildBoardMessages } from "../prompts.js";
 import { chatCostUsd } from "../quota.js";
 import { promptCacheKey, userOf, type RouteDeps } from "./types.js";
@@ -57,7 +58,7 @@ export function parseBoardResult(raw: string): BoardResult | null {
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(raw);
+    parsed = parseModelJson(raw);
   } catch {
     return null;
   }

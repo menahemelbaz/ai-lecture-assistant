@@ -29,9 +29,12 @@ async function fetchWithTimeout(
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = init.signal
+    ? AbortSignal.any([controller.signal, init.signal])
+    : controller.signal;
 
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await fetch(url, { ...init, signal });
   } finally {
     clearTimeout(timeoutId);
   }
@@ -40,7 +43,8 @@ async function fetchWithTimeout(
 function describeFetchError(err: unknown): { errorKind: AiErrorKind; error: string } {
   const error = err as Error;
 
-  if (error?.name === "AbortError") {
+  // AbortSignal.timeout() (a per-request timeout) rejects with TimeoutError.
+  if (error?.name === "AbortError" || error?.name === "TimeoutError") {
     return { errorKind: "timeout", error: "OpenAI request timed out." };
   }
 
@@ -114,6 +118,10 @@ export function createOpenAiChatProvider(model: string, options: OpenAiOptions):
               Authorization: `Bearer ${options.apiKey}`,
             },
             body: JSON.stringify(body),
+            // Unlike the default timeout, this signal also covers reading
+            // the response body.
+            signal:
+              request.timeoutMs === undefined ? undefined : AbortSignal.timeout(request.timeoutMs),
           },
           options.timeoutMs,
         );

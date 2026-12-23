@@ -73,11 +73,34 @@ TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
   that only succeeds if the result stays within the limit, so parallel
   requests can't overshoot. A failed call (or unusable model output, or
   "not enough content" for quiz topics) is refunded.
+- Every quiz question is checked by a second model call before it is returned
+  (see "Quiz question check"). One request uses one of the set's 5 questions
+  however many model calls it makes, and gives it back if it returns none.
 - After each successful call the estimated OpenAI cost (prices in
   `src/config.ts`) is added to the user's day and to the month's free-tier
   total. When that total reaches `FREE_TIER_MONTHLY_BUDGET_USD`, free users get
   `free_tier_paused` until the 1st of next month (Israel time). Requests
   already in flight can overshoot by their own cost.
+
+### Quiz question check
+
+`POST /v1/quiz/question` generates a question, then a second call (feature
+`quiz_check` in the logs) solves it from the transcript without seeing the
+marked answer or the explanations. The question is returned only if the check
+finds exactly one defensible option, it is the marked one, and the question is
+consistent with the lecture.
+
+- Rejected: one new question is generated and checked. Rejected again, or no
+  time for a second attempt: 502 `upstream_failed`.
+- The check itself fails (provider error, timeout, invalid output): a warning
+  (`quiz_check_failed`) is logged and the question is returned unchecked.
+- Time: all calls share 24 s, and a second attempt starts only with at least
+  12 s left (`quizQuestionTime` in `src/config.ts`). The extension aborts after
+  28 s.
+- A rejection is logged as `quiz_question_rejected` with only the reason and
+  the attempt number.
+- A quiz set makes topics + normally 10 question calls (5 questions, 5 checks),
+  at most 20. The cost of every successful call is recorded.
 
 ### Smoke test against OpenAI
 
@@ -92,10 +115,11 @@ node --env-file=.env scripts/smoke.mjs chunk.wav lecture.txt # with a longer tra
 ```
 
 Each run uses 3 AI actions plus the chunk's audio seconds from the dev user's
-daily quota, and prints `/v1/usage` at the end. It asks two quiz questions on
-different topics of one set: with `prompt_cache_key`, the second should show
-`cachedPromptTokens` > 0 in the `ai_usage` log line. Step 1b results are in
-`docs/server-plan.md`.
+daily quota, and prints `/v1/usage` at the end. It asks all 5 quiz questions of
+one set, on its first topic, and prints each one with its options, the marked
+answer, the explanations and the response time. Rejected questions and failed
+checks show in the server log (`quiz_question_rejected`, `quiz_check_failed`).
+Step 1b results are in `docs/server-plan.md`.
 
 ### Board capture test (2.1.0 phase A)
 
@@ -178,6 +202,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `BOARD_IMAGE_DETAIL` | `high` | OpenAI image detail for `/v1/board` (`low`, `high`, `auto`); `?detail=` overrides it for the dev token only. |
 | `BOARD_REASONING_EFFORT` | `low` | `reasoning_effort` for `/v1/board` (`none`, `low`, `medium`, `high`). |
 | `BOARD_MAX_COMPLETION_TOKENS` | `2000` | Output-token limit (including reasoning) for `/v1/board`. |
+| `QUIZ_CHECK_REASONING_EFFORT` | `medium` | `reasoning_effort` for the check of each quiz question (`none`, `low`, `medium`, `high`). |
 | `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
 | `RATE_LIMIT_PER_USER_PER_MINUTE` | `60` | Secured `/v1` requests per signed-in user per minute. |
 | `RATE_LIMIT_SIGN_IN_PER_IP_PER_MINUTE` | `20` | `POST /v1/auth/google` per client IP per minute. |
@@ -210,7 +235,7 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `POST /v1/ask` | `{ question, transcript }` | `{ ok, answer }` |
 | `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
 | `POST /v1/quiz/topics` | `{ transcript }` | `{ ok, enoughContent, topics?, quizSetId? }` (1 action; refunded when there are no topics) |
-| `POST /v1/quiz/question` | `{ quizSetId, transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` (not an action; max 5 per set, set valid 2 h) |
+| `POST /v1/quiz/question` | `{ quizSetId, transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` (not an action; max 5 per set, set valid 2 h; each question is checked before it is returned) |
 | `POST /v1/board[?detail=low\|high\|auto]` | `{ image, mimeType, previousText? }`: `image` plain base64 (no `data:` prefix), decoded ≤ 600 KB; `mimeType` `image/jpeg` \| `image/png` \| `image/webp`, must match the bytes; `previousText` ≤ 4000 chars | `{ ok, hasContent, kind: "slide" \| "whiteboard" \| "tablet" \| "other", text }` (1 board frame; refunded on failure or malformed model output). Text in the original language, math as LaTeX, `[unclear]` / `[unclear: …]` / `[Diagram: …]` markers, repeated slide headers/footers ignored; with `previousText`, only new content. `?detail` is honored for the dev token only. The dev token also gets `debug: { model, detail, usage, costUsd, latencyMs }`. |
 | `GET /v1/usage` | — | `{ ok, plan, day, resetsAt, audio: { usedSeconds, limitSeconds }, aiActions: { used, limit }, boardFrames: { used, limit }, freeTierPaused, freeTierResetsAt? }` |
 
@@ -228,7 +253,7 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `quiz_set_invalid` | 409 | `quizSetId` unknown / another user's, expired, or all 5 questions used. Adds `reason: "not_found" \| "expired" \| "exhausted"`. |
 | `service_busy` | 503 | OpenAI rate-limited the server's account; or, on `/v1/auth/google`, Google's keys could not be fetched |
 | `timeout` | 504 | OpenAI did not answer in time |
-| `upstream_failed` | 502 | Any other OpenAI failure, or malformed model output |
+| `upstream_failed` | 502 | Any other OpenAI failure, malformed model output, or no quiz question that passed the check |
 
 ## Abuse protection (cost control)
 
@@ -318,6 +343,7 @@ src/
   ai.ts           provider interfaces (chat, transcription)
   openai.ts       OpenAI implementation of the providers
   prompts.ts      prompts for every feature (moved from the extension)
+  modelJson.ts    parses the model's JSON, repairing single LaTeX backslashes
   image.ts        board image checks (magic bytes)
   wav.ts          WAV header parsing / duration
   errors.ts       error response helpers
