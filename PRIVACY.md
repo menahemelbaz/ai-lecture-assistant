@@ -1,6 +1,6 @@
 # Privacy Policy for AI Lecture Assistant
 
-Last updated: December 18, 2026
+Last updated: December 24, 2026
 
 AI Lecture Assistant is a Chrome extension that captures audio from a browser
 tab you choose, transcribes the lecture, optionally reads the slides and board
@@ -58,6 +58,8 @@ OpenAI processes your lecture content to provide the features:
   "Reading slides and the board" below), to read the text on them.
 - The transcript, your chat questions, and quiz topics and earlier quiz
   questions, to create answers, summaries and practice questions.
+- Each new practice question and its answer options, together with the
+  transcript, to check the question before you see it.
 
 The server sends these requests with the developer's own OpenAI account. It
 does not send your email or Google account ID to OpenAI. It does send a hashed

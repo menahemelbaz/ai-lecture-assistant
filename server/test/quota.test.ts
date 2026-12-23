@@ -4,7 +4,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
-import { AUTH, devUserId, makeApp, makeClock, makeFakeAi, makeWav, textOf } from "./helpers.js";
+import {
+  AUTH,
+  devUserId,
+  isQuizCheck,
+  makeApp,
+  makeClock,
+  makeFakeAi,
+  makeWav,
+  quizCheckReply,
+  textOf,
+} from "./helpers.js";
 
 const LECTURE = "היום נדבר על נגזרות ועל הקשר שלהן לשיפוע של פונקציה.";
 
@@ -23,13 +33,15 @@ const VALID_QUESTION = {
   ],
 };
 
-/** Chat fake that answers topics and questions like the real model would. */
+/** Chat fake that answers topics, questions and checks like the real model would. */
 function quizAi(topics: string[] = ["נגזרות", "שיפוע"]) {
   return makeFakeAi({
     chatText: (request) =>
       textOf(request.messages[0]).includes("extract the main general topics")
         ? JSON.stringify({ topics })
-        : JSON.stringify(VALID_QUESTION),
+        : isQuizCheck(request)
+          ? quizCheckReply()
+          : JSON.stringify(VALID_QUESTION),
   });
 }
 
@@ -187,7 +199,7 @@ test("quiz set: topics charges one action, then 5 questions, the 6th is refused"
   assert.equal(sixth.json().reason, "exhausted");
 
   assert.equal((await usage(app)).aiActions.used, 1);
-  assert.equal(ai.chatCalls.length, 6); // topics + 5 questions
+  assert.equal(ai.chatCalls.length, 11); // topics + 5 questions, each with a check
 });
 
 test("quiz set: expires after 2 hours", async () => {

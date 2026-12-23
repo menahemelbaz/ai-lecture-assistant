@@ -38,6 +38,16 @@ export function textOf(message: ChatMessage): string {
     : message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 }
 
+/** Whether a chat request is the check of a quiz question (not its generation). */
+export function isQuizCheck(request: ChatRequest): boolean {
+  return textOf(request.messages[0]).includes("You check a multiple-choice question");
+}
+
+/** The check model's reply; the default accepts VALID_QUESTION of the quiz tests. */
+export function quizCheckReply(correctOptions: number[] = [1], consistentWithLecture = true) {
+  return JSON.stringify({ correctOptions, consistentWithLecture });
+}
+
 export interface FakeAi extends AiProviders {
   chatCalls: ChatRequest[];
   transcribeCalls: Buffer[];
@@ -48,7 +58,8 @@ type ChatReply = AiResult<{ text: string; usage: ChatUsage | null }>;
 export function makeFakeAi(
   options: {
     chatText?: string | ((request: ChatRequest) => string);
-    chatResult?: ChatReply;
+    /** A fixed reply, or one per request (undefined = use chatText). */
+    chatResult?: ChatReply | ((request: ChatRequest) => ChatReply | undefined);
     chatUsage?: ChatUsage;
     transcriptText?: string;
     transcribeResult?: AiResult<{ text: string }>;
@@ -65,8 +76,13 @@ export function makeFakeAi(
       async complete(request) {
         chatCalls.push(request);
 
-        if (options.chatResult) {
-          return options.chatResult;
+        const result =
+          typeof options.chatResult === "function"
+            ? options.chatResult(request)
+            : options.chatResult;
+
+        if (result) {
+          return result;
         }
 
         const text =

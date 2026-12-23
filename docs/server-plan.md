@@ -93,8 +93,10 @@ Assumption: one hour of Hebrew lecture ≈ 50K characters ≈ 20K tokens.
 | Transcription, 60 min | $0.27 |
 | 10 chat questions (full transcript sent each time) | $0.025 |
 | Summary | $0.004 |
-| Quiz set (topics + 5 questions) | $0.015 |
+| Quiz set (topics + 5 questions) | $0.015 (outdated: before the question check, see "Quiz question check"; to be measured again) |
 | **Total** | **≈ $0.31** (~85% transcription) |
+
+The total and the figures below also predate the quiz question check.
 
 A free user at the full daily quota: ≈ $3.2/month if used 10 days, ≈ $9.5 if
 used every day. The $50 ceiling covers roughly 15 active free users.
@@ -125,6 +127,7 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | part A done; part B done (account deletion button, rate_limited handling, policy link, 2.0.0); store submission next |
 | 2.1.0 A | Board capture phase A: `POST /v1/board`, `board_frames` quota (migration 004), `scripts/board-test.mjs` feasibility test (server only) | code done Dec 16, 2026 (branch `board-a-feasibility`); real-screenshot test Dec 17, 2026: 13/13 ok, prompt fixed (see the phase A section) |
 | 2.1.0 B | Board capture phase B (extension): B1 silence detection (skip silent audio, "no sound" notice); B2 board frames from tabCapture into the transcript behind an internal switch; B3 consent, options, `PRIVACY.md`, store disclosure, version bump | B1 done (branch `board-b1-silence`); B2 merged (PR #17); B3 code done Dec 18, 2026 (branch `board-b3-release`): consent V2, "Read slides and board" switch, `PRIVACY.md`, 2.1.0; store disclosure and manual test next |
+| Quiz accuracy | Quiz prompt rules and a check of every question before it is returned (server only) | code done Dec 24, 2026 (branch `quiz-accuracy`); real-key smoke run and cost measurement next |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test | — |
 
 ### Step 1b checklist (first real run)
@@ -662,6 +665,48 @@ frames per lecture hour and their cost.
   action button; resume and a new lecture in the same capture keep the stream.
 - No board-frames meter on the options page.
 - Version 2.1.0 (manifest and root `package.json`); no new permissions.
+
+## Quiz question check (Dec 24, 2026)
+
+Server only; the API, the database, quotas and the extension are unchanged.
+
+**Why:** in a real test on a complexity-theory lecture, a question asked which
+step of a proof was wrong although all four options were valid, and marked what
+the lecturer had written as the wrong one. The fourth question angle asked for
+a wrong statement or step, so the model invented one.
+
+- **Prompt** (`buildQuizQuestionMessages`): the fourth angle now asks why a step
+  or condition is needed or holds; the second asks for a calculation only on
+  computational topics. New rules: the lecture is the reference, no "which is
+  wrong" questions, exactly one defensible option, options of similar length and
+  detail, no references to options by letter or position.
+- **Check** (`buildQuizCheckMessages`, feature `quiz_check`): a second call
+  solves the question without seeing the marked answer or the explanations.
+  Accepted only if exactly one option is defensible, it is the marked one, and
+  the question is consistent with the lecture.
+- **Rejected:** one new question is generated and checked; if that fails too,
+  the slot is refunded and the answer is 502 `upstream_failed`. If the check
+  itself fails (provider error, timeout, invalid output), a warning is logged
+  and the question is returned.
+- **LaTeX in the model's JSON** (`parseModelJson`, `server/src/modelJson.ts`):
+  the model sometimes writes one backslash, so JSON read `\nsubseteq` as a
+  newline and the negation was lost. Single backslashes are now repaired before
+  parsing (quiz question, check, topics and board reading), and the question
+  prompt asks for two.
+- **Quota:** one request uses one slot of the set, however many calls it makes.
+- **Settings** (`config.ts`): effort `medium` (`QUIZ_CHECK_REASONING_EFFORT`),
+  4000 output tokens. All calls of a request share 24 s; a second attempt needs
+  at least 12 s left (the extension aborts after 28 s).
+- **Calls per set:** topics + normally 10 question calls, at most 20. The old
+  $0.015 per set is outdated until it is measured again.
+
+**Open:**
+
+- [ ] Real-key smoke run (`scripts/smoke.mjs` prints the full set): question
+      quality, response times, how often questions are rejected.
+- [ ] Cost per set.
+- [ ] Whether `medium` effort fits in 4000 output tokens on a long lecture
+      (otherwise `quiz_check_failed` is logged and questions go unchecked).
 
 ## Things the owner does (outside the code)
 

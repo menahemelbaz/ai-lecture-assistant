@@ -10,6 +10,10 @@
 // /v1/quiz/question calls with that id are not charged as actions. Every
 // reservation is refunded when the call fails or returns nothing usable.
 //
+// Every quiz question is checked by a second model call before it is returned.
+// A rejected one is replaced once, if time allows; the request still uses one
+// question of the set.
+//
 // Response shapes mirror the extension's existing types (AskLectureResponse,
 // QuizTopicsResponse, QuizQuestionResponse) so the extension side of the
 // migration stays small. The summary comes back as Markdown; the extension
@@ -23,9 +27,11 @@ import type { AiErrorKind, ChatMessage } from "../ai.js";
 import type { ReasoningSettings } from "../config.js";
 import { promptCacheKey, userOf, type RouteDeps } from "./types.js";
 import { sendAiError, sendError } from "../errors.js";
+import { parseModelJson } from "../modelJson.js";
 import { chatCostUsd, type QuotaUser, type Reservation } from "../quota.js";
 import {
   buildAskMessages,
+  buildQuizCheckMessages,
   buildQuizQuestionMessages,
   buildQuizTopicsMessages,
   buildSummaryMessages,
@@ -41,7 +47,7 @@ const MIN_QUIZ_TRANSCRIPT_LENGTH = 20;
 const QUIZ_SET_ID_PATTERN =
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
 
-type Feature = "ask" | "summary" | "quiz_topics" | "quiz_question";
+type Feature = "ask" | "summary" | "quiz_topics" | "quiz_question" | "quiz_check";
 
 type ChatOutcome = { ok: true; text: string } | { ok: false; errorKind: AiErrorKind };
 
@@ -57,7 +63,70 @@ interface QuizOption {
   explanation: string;
 }
 
-function isValidQuizQuestion(value: unknown): value is { question: string; options: QuizOption[] } {
+interface QuizQuestion {
+  question: string;
+  options: QuizOption[];
+}
+
+type QuizQuestionOutcome =
+  | { ok: true; question: QuizQuestion }
+  | { ok: false; reason: "ai_error"; errorKind: AiErrorKind }
+  | { ok: false; reason: "malformed" | "rejected" };
+
+/** What the check model returns about a question. */
+interface QuizCheck {
+  correctOptions: number[];
+  consistentWithLecture: boolean;
+}
+
+/** Why the check refused a question. The only detail about it that is logged. */
+type QuizRejection =
+  "inconsistent_with_lecture" | "no_answer" | "multiple_answers" | "different_answer";
+
+const MALFORMED_QUESTION_MESSAGE = "Question generation returned a malformed question.";
+const REJECTED_QUESTION_MESSAGE = "Could not generate a reliable question. Please try again.";
+
+function parseJson(text: string): unknown {
+  try {
+    return parseModelJson(text);
+  } catch {
+    return null;
+  }
+}
+
+function isValidQuizCheck(value: unknown, optionCount: number): value is QuizCheck {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const { correctOptions, consistentWithLecture } = value as Partial<Record<string, unknown>>;
+
+  return (
+    typeof consistentWithLecture === "boolean" &&
+    Array.isArray(correctOptions) &&
+    correctOptions.every((i) => Number.isInteger(i) && i >= 0 && i < optionCount) &&
+    new Set(correctOptions).size === correctOptions.length
+  );
+}
+
+/** null = the question is accepted. */
+function findQuizRejection(question: QuizQuestion, check: QuizCheck): QuizRejection | null {
+  if (!check.consistentWithLecture) {
+    return "inconsistent_with_lecture";
+  }
+
+  if (check.correctOptions.length === 0) {
+    return "no_answer";
+  }
+
+  if (check.correctOptions.length > 1) {
+    return "multiple_answers";
+  }
+
+  return question.options[check.correctOptions[0]].isCorrect ? null : "different_answer";
+}
+
+function isValidQuizQuestion(value: unknown): value is QuizQuestion {
   if (!value || typeof value !== "object") {
     return false;
   }
@@ -113,7 +182,7 @@ export async function chatFeatureRoutes(
     feature: Feature,
     settings: ReasoningSettings,
     messages: ChatMessage[],
-    options: { json?: boolean; day?: string } = {},
+    options: { json?: boolean; day?: string; timeoutMs?: number } = {},
   ): Promise<ChatOutcome> {
     const result = await ai.chat.complete({
       messages,
@@ -121,6 +190,7 @@ export async function chatFeatureRoutes(
       maxCompletionTokens: settings.maxCompletionTokens,
       json: options.json ?? false,
       cacheKey: cacheKeyFor(user, feature),
+      timeoutMs: options.timeoutMs,
     });
 
     if (!result.ok) {
@@ -171,6 +241,124 @@ export async function chatFeatureRoutes(
     }
 
     return outcome.text;
+  }
+
+  // Asks the check model about a question. If the check itself fails (provider
+  // error, timeout, invalid output) the question is accepted: an outage of the
+  // check must not disable the quiz.
+  async function checkQuizQuestion(
+    request: FastifyRequest,
+    user: QuotaUser,
+    transcript: string,
+    question: QuizQuestion,
+    attempt: number,
+    timeoutMs: number,
+  ): Promise<QuizRejection | null> {
+    if (timeoutMs <= 0) {
+      request.log.warn({ attempt, cause: "no_time_left" }, "quiz_check_failed");
+      return null;
+    }
+
+    const outcome = await runChat(
+      request,
+      user,
+      "quiz_check",
+      config.features.quizCheck,
+      buildQuizCheckMessages(
+        transcript,
+        question.question,
+        question.options.map((opt) => opt.text),
+      ),
+      { json: true, timeoutMs },
+    );
+
+    if (!outcome.ok) {
+      request.log.warn({ attempt, cause: outcome.errorKind }, "quiz_check_failed");
+      return null;
+    }
+
+    const check = parseJson(outcome.text);
+
+    if (!isValidQuizCheck(check, question.options.length)) {
+      request.log.warn({ attempt, cause: "invalid_output" }, "quiz_check_failed");
+      return null;
+    }
+
+    const rejection = findQuizRejection(question, check);
+
+    if (rejection) {
+      request.log.warn({ attempt, reason: rejection }, "quiz_question_rejected");
+    }
+
+    return rejection;
+  }
+
+  // Generates a question and checks it; a rejected one is replaced once if
+  // there is time. Sends and refunds nothing: that is up to the caller.
+  async function createQuizQuestion(
+    request: FastifyRequest,
+    user: QuotaUser,
+    topic: string,
+    transcript: string,
+    previousQuestions: string[],
+    deadline: number,
+  ): Promise<QuizQuestionOutcome> {
+    const timeLeft = () => deadline - quota.now().getTime();
+    let rejectedQuestion: string | undefined;
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (attempt > 1 && timeLeft() < config.quizQuestionTime.minSecondAttemptMs) {
+        request.log.warn({ attempt }, "quiz_question_no_time_left");
+        break;
+      }
+
+      const outcome = await runChat(
+        request,
+        user,
+        "quiz_question",
+        config.features.quizQuestion,
+        buildQuizQuestionMessages(topic, transcript, previousQuestions, rejectedQuestion),
+        // At least 1 ms: a slow database must not turn into an invalid timeout.
+        { json: true, timeoutMs: Math.max(1, timeLeft()) },
+      );
+
+      if (!outcome.ok) {
+        return { ok: false, reason: "ai_error", errorKind: outcome.errorKind };
+      }
+
+      const parsed = parseJson(outcome.text);
+
+      if (!isValidQuizQuestion(parsed)) {
+        request.log.error({ feature: "quiz_question" }, "ai_invalid_json");
+        return { ok: false, reason: "malformed" };
+      }
+
+      const question: QuizQuestion = {
+        question: parsed.question.trim(),
+        options: parsed.options.map((opt) => ({
+          text: opt.text.trim(),
+          isCorrect: opt.isCorrect,
+          explanation: opt.explanation.trim(),
+        })),
+      };
+
+      const rejection = await checkQuizQuestion(
+        request,
+        user,
+        transcript,
+        question,
+        attempt,
+        timeLeft(),
+      );
+
+      if (!rejection) {
+        return { ok: true, question };
+      }
+
+      rejectedQuestion = question.question;
+    }
+
+    return { ok: false, reason: "rejected" };
   }
 
   app.post<{ Body: { question: string; transcript: string } }>(
@@ -278,7 +466,7 @@ export async function chatFeatureRoutes(
 
       let parsed: unknown;
       try {
-        parsed = JSON.parse(outcome.text);
+        parsed = parseModelJson(outcome.text);
       } catch {
         await quota.refund(reservation, request.log);
         request.log.error({ feature: "quiz_topics" }, "ai_invalid_json");
@@ -357,6 +545,7 @@ export async function chatFeatureRoutes(
       },
     },
     async (request, reply) => {
+      const deadline = quota.now().getTime() + config.quizQuestionTime.totalMs;
       const quizSetId = request.body.quizSetId.toLowerCase();
       const transcript = request.body.transcript.trim();
       const topic = request.body.topic.trim();
@@ -396,48 +585,37 @@ export async function chatFeatureRoutes(
         }
       };
 
-      const outcome = await runChat(
-        request,
-        user,
-        "quiz_question",
-        config.features.quizQuestion,
-        buildQuizQuestionMessages(topic, transcript, previousQuestions),
-        { json: true },
-      );
+      let outcome: QuizQuestionOutcome;
+      try {
+        outcome = await createQuizQuestion(
+          request,
+          user,
+          topic,
+          transcript,
+          previousQuestions,
+          deadline,
+        );
+      } catch (err) {
+        await refundSlot();
+        throw err;
+      }
 
       if (!outcome.ok) {
         await refundSlot();
-        return sendAiError(reply, outcome.errorKind);
+
+        return outcome.reason === "ai_error"
+          ? sendAiError(reply, outcome.errorKind)
+          : sendError(
+              reply,
+              502,
+              "upstream_failed",
+              outcome.reason === "malformed"
+                ? MALFORMED_QUESTION_MESSAGE
+                : REJECTED_QUESTION_MESSAGE,
+            );
       }
 
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(outcome.text);
-      } catch {
-        parsed = null;
-      }
-
-      if (!isValidQuizQuestion(parsed)) {
-        await refundSlot();
-        request.log.error({ feature: "quiz_question" }, "ai_invalid_json");
-        return sendError(
-          reply,
-          502,
-          "upstream_failed",
-          "Question generation returned a malformed question.",
-        );
-      }
-
-      return {
-        ok: true,
-        enoughContent: true,
-        question: parsed.question.trim(),
-        options: parsed.options.map((opt) => ({
-          text: opt.text.trim(),
-          isCorrect: opt.isCorrect,
-          explanation: opt.explanation.trim(),
-        })),
-      };
+      return { ok: true, enoughContent: true, ...outcome.question };
     },
   );
 }
