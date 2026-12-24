@@ -205,8 +205,13 @@ Implemented in step 5 part A: request rate limiting per user and per IP
   call the estimated cost (audio seconds × price; tokens × price with cached
   input at the cached rate) is added to the day and the month in one
   transaction. Requests in flight can overshoot by their own cost (accepted).
-- **Plans:** only `free`. Limits per plan in `server/src/config.ts`; a paid
-  plan gets its own limits and `countsTowardFreeTierBudget: false`.
+- **Plans:** `free` (default) and, since Dec 24, 2026, `tester` for the
+  owner's own testing: 1440 audio minutes, 500 AI actions and 5000 board frames
+  per day (fixed values), `countsTowardFreeTierBudget: false`. Set only with
+  `server/scripts/set-plan.mjs` in the Render Shell; no API route can set a
+  plan, and deleting the account resets it to `free`. Limits per plan in
+  `server/src/config.ts`; a paid plan gets its own limits and
+  `countsTowardFreeTierBudget: false`.
 - **`GET /v1/usage`:** today's usage and limits, `resetsAt`, `freeTierPaused`
   (no costs).
 - **Prompt caching:** chat requests send `prompt_cache_key` = hash of user id
