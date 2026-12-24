@@ -16,11 +16,13 @@ export interface ReasoningSettings {
 }
 
 /**
- * Only the free plan exists for now. A paid plan is added here (and in
- * `plans` below) with its own limits; quota.ts already skips the free-tier
- * budget for any plan whose `countsTowardFreeTierBudget` is false.
+ * "free" is every account's default. "tester" is for the owner's own testing
+ * and is set only with scripts/set-plan.mjs, never through the API. A paid plan
+ * is added here (and in `plans` below, and in KNOWN_PLANS in auth.ts) with its
+ * own limits; quota.ts skips the free-tier budget for any plan whose
+ * `countsTowardFreeTierBudget` is false.
  */
-export type PlanName = "free";
+export type PlanName = "free" | "tester";
 
 export interface PlanLimits {
   dailyAudioSeconds: number;
@@ -202,7 +204,8 @@ function readBoolean(env: NodeJS.ProcessEnv, name: string, fallback: boolean): b
   throw new Error(`${name} must be true or false, got "${env[name]}".`);
 }
 
-function readDatabaseSsl(env: NodeJS.ProcessEnv): ServerConfig["database"]["ssl"] {
+/** Exported for scripts/set-plan.mjs, which needs only the database settings. */
+export function readDatabaseSsl(env: NodeJS.ProcessEnv): ServerConfig["database"]["ssl"] {
   const raw = env.DATABASE_SSL?.trim().toLowerCase();
 
   if (!raw || raw === "false" || raw === "0") {
@@ -277,6 +280,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         dailyAiActions: readInt(env, "FREE_DAILY_AI_ACTIONS", 15),
         dailyBoardFrames: readInt(env, "FREE_DAILY_BOARD_FRAMES", 300),
         countsTowardFreeTierBudget: true,
+      },
+      // Fixed values: still a cap on the OpenAI bill, but far above real use.
+      tester: {
+        dailyAudioSeconds: 1440 * 60,
+        dailyAiActions: 500,
+        dailyBoardFrames: 5000,
+        countsTowardFreeTierBudget: false,
       },
     },
     freeTierMonthlyBudgetUsd: readPositiveNumber(env, "FREE_TIER_MONTHLY_BUDGET_USD", 50),

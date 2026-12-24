@@ -82,6 +82,37 @@ TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
   `free_tier_paused` until the 1st of next month (Israel time). Requests
   already in flight can overshoot by their own cost.
 
+### Plans
+
+| Plan | Audio per day | AI actions per day | Board frames per day | Free-tier budget |
+|---|---|---|---|---|
+| `free` (default) | 60 min | 15 | 300 | counts toward it, pauses when it is spent |
+| `tester` | 1440 min | 500 | 5000 | not counted, never paused |
+
+`tester` is for the owner's own testing. Its limits are fixed in
+`src/config.ts` (no environment variables). Its estimated cost is still added
+to the user's day, but not to the monthly free-tier total, so
+`FREE_TIER_MONTHLY_BUDGET_USD` does not cap it. The per-minute request limits
+apply to it as usual. An unknown `users.plan` value gets the free limits.
+
+No API route or client field can set a plan. The owner sets it in the Render
+Shell of the web service (the working directory is `server/`):
+
+```bash
+node scripts/set-plan.mjs <email> tester   # or: free
+```
+
+- The account must have signed in at least once. The email is matched exactly,
+  ignoring case; if zero or several users match, nothing changes and the exit
+  code is non-zero.
+- It reads `DATABASE_URL` and `DATABASE_SSL` like the server, needs the build
+  output (`npm run build`, already done on Render), and prints the old and new
+  plan. The change applies from the next request; no sign-out is needed.
+- Deleting the account resets the plan to `free`: signing in again creates a
+  new user, so run the script again. That day's usage is given back (see
+  `DELETE /v1/account`), so a former tester may already be over the free limits
+  until midnight.
+
 ### Quiz question check
 
 `POST /v1/quiz/question` generates a question, then a second call (feature
@@ -354,5 +385,6 @@ test/             unit + route tests with fake providers, the in-memory store an
                   locally generated "Google" key pair (no calls to Google);
                   db.integration.test.ts runs only with TEST_DATABASE_URL
 scripts/smoke.mjs manual end-to-end check with a real key
+scripts/set-plan.mjs    sets a user's plan (tester / free), run by the owner
 scripts/board-test.mjs  board capture quality / cost test on a folder of screenshots
 ```
