@@ -223,14 +223,14 @@ window.Buttons = {
 
     mainButton.type = "button";
     mainButton.className = "main-button";
-    mainButton.title = "AI Lecture Assistant";
+    mainButton.title = "עוזר ההרצאות";
     mainButton.setAttribute("aria-controls", "secondary-buttons");
     mainButton.setAttribute("aria-expanded", "false");
 
     const mainLogo: HTMLImageElement = document.createElement("img");
 
     mainLogo.src = chrome.runtime.getURL("images/logo.png");
-    mainLogo.alt = "AI Lecture Assistant";
+    mainLogo.alt = "עוזר ההרצאות";
     mainLogo.className = "main-button-logo";
     mainLogo.draggable = false;
 
@@ -253,7 +253,7 @@ window.Buttons = {
       "3x",
       "lecture-action-button",
       "summary",
-      "Summarize Lecture",
+      "סיכום ההרצאה",
     );
 
     const askButton: HTMLButtonElement = Buttons.createButton(
@@ -261,7 +261,7 @@ window.Buttons = {
       "3x",
       "lecture-action-button",
       "questions",
-      "Ask about the lecture",
+      "שאלות על ההרצאה",
     );
 
     const quizButton: HTMLButtonElement = Buttons.createButton(
@@ -269,7 +269,7 @@ window.Buttons = {
       "3x",
       "lecture-action-button",
       "quiz",
-      "Practice Lecture Topics",
+      "תרגול נושאי ההרצאה",
     );
 
     container.appendChild(summaryButton);

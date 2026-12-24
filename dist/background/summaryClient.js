@@ -14,7 +14,7 @@ async function generateSummaryHtml(fullTranscript) {
     if (result === null) {
         return {
             ok: false,
-            error: "Lecture capture is not running. Click the extension icon to start it, then generate the summary again.",
+            error: "קליטת ההרצאה לא פועלת. אפשר להפעיל אותה בלחיצה על סמל התוסף, ואז ליצור את הסיכום שוב.",
         };
     }
     if (!result.ok) {

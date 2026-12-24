@@ -9,9 +9,9 @@ const PANEL_IDS = ["lecture-chat-panel", "lecture-quiz-panel", "lecture-summary-
 const QUIZ_SET_SIZE = 5;
 /** Starter questions shown on the empty chat screen. */
 const CHAT_SUGGESTIONS = [
-    { icon: "list", text: "Summarize what's been said so far" },
-    { icon: "bulb", text: "Explain the last concept" },
-    { icon: "star", text: "Give me an example" },
+    { icon: "list", text: "אפשר סיכום של מה שנאמר עד עכשיו?" },
+    { icon: "bulb", text: "אפשר הסבר על המושג האחרון?" },
+    { icon: "star", text: "אפשר לתת דוגמה?" },
 ];
 let quizSession = null;
 /** Incremented on every quiz screen change so late responses are ignored. */
@@ -124,11 +124,12 @@ function setupPanelDrag(panel) {
     header.addEventListener("pointerup", finishDrag);
     header.addEventListener("pointercancel", finishDrag);
 }
-/** Builds the shared panel shell: gradient header, scrollable body, footer. */
+/** Builds the shared panel shell: header with the logo, scrollable body, footer. */
 function createSidePanel(id, title) {
     const panel = document.createElement("div");
     panel.id = id;
     panel.className = "la-panel";
+    panel.lang = "he";
     panel.setAttribute("role", "dialog");
     // Shown in the browser's top layer so page elements can never cover it.
     // "manual" keeps it open until the user closes it.
@@ -136,12 +137,13 @@ function createSidePanel(id, title) {
     panel.setAttribute("aria-label", title);
     panel.innerHTML = `
     <div class="la-panel-header">
+      <span class="la-panel-logo"><img src="${getLogoUrl()}" alt="" draggable="false" /></span>
       <div class="la-panel-title"></div>
       <div class="la-status" aria-live="polite">
         <span class="la-status-dot"></span>
         <span class="la-status-text"></span>
       </div>
-      <button type="button" class="la-icon-button la-panel-close" aria-label="Close" title="Close">
+      <button type="button" class="la-icon-button la-panel-close" aria-label="סגירה" title="סגירה">
         ${Icons.svg("close", 18)}
       </button>
     </div>
@@ -207,7 +209,7 @@ function openPanel(panel, afterOpen) {
 }
 function updateStatusElements() {
     const transcribing = lecturePlaying && !captureHeld;
-    const label = transcribing ? "Transcribing" : "Paused";
+    const label = transcribing ? "מתמלל" : "מושהה";
     document.querySelectorAll(".la-panel .la-status").forEach((status) => {
         status.classList.toggle("is-paused", !transcribing);
         const text = status.querySelector(".la-status-text");
@@ -245,10 +247,10 @@ function makeButton(className, label, icon) {
     return button;
 }
 function retryAction(onClick) {
-    return { label: "Try again", icon: "retry", onClick };
+    return { label: "ניסיון נוסף", icon: "retry", onClick };
 }
 const SIGN_IN_ACTION = {
-    label: "Sign in with Google",
+    label: "התחברות עם Google",
     onClick: () => ContentUI.openOptionsPage(),
 };
 /**
@@ -265,7 +267,7 @@ function actionsForError(errorKind, retry) {
         case "quiz_set_invalid":
             return [
                 {
-                    label: "Start a new quiz",
+                    label: "תרגול חדש",
                     icon: "quiz",
                     onClick: () => Controller.loadQuizTopics(),
                 },
@@ -302,20 +304,13 @@ function renderChatWelcome(container) {
     container.querySelector(".la-chat-welcome")?.remove();
     const welcome = el("div", "la-chat-welcome");
     const hero = el("div", "la-welcome-hero");
-    const tile = el("div", "la-welcome-logo");
-    const logo = document.createElement("img");
-    logo.src = getLogoUrl();
-    logo.alt = "";
-    logo.draggable = false;
-    tile.appendChild(logo);
-    const heading = el("h2", "la-welcome-title", "Hi! Let's ");
-    heading.appendChild(el("span", "la-marker", "learn together"));
-    const description = el("p", "la-welcome-text", "I'm following the lecture in real time. Ask me for a summary, an explanation or an example of anything that was said.");
-    hero.appendChild(tile);
+    const heading = el("h2", "la-welcome-title", "היי! בואו ");
+    heading.appendChild(el("span", "la-marker", "נלמד יחד"));
+    const description = el("p", "la-welcome-text", "ההרצאה מתומללת בזמן אמת. אפשר לבקש סיכום, הסבר או דוגמה לכל דבר שנאמר בה.");
     hero.appendChild(heading);
     hero.appendChild(description);
     const suggestions = el("div", "la-suggestions");
-    suggestions.appendChild(el("div", "la-section-label", "Try asking"));
+    suggestions.appendChild(el("div", "la-section-label", "אפשר לשאול"));
     for (const suggestion of CHAT_SUGGESTIONS) {
         const button = el("button", "la-suggestion");
         button.type = "button";
@@ -354,7 +349,7 @@ function fillAssistantMessage(message, text, isError = false, action) {
     }
     Controller.renderMathInto(content, text);
     const actions = el("div", "la-answer-actions");
-    const copyButton = makeButton("la-ghost-button", "Copy", {
+    const copyButton = makeButton("la-ghost-button", "העתקה", {
         name: "copy",
         position: "start",
     });
@@ -364,9 +359,9 @@ function fillAssistantMessage(message, text, isError = false, action) {
             ?.writeText(text)
             .then(() => {
             if (label) {
-                label.textContent = "Copied";
+                label.textContent = "הועתק";
                 window.setTimeout(() => {
-                    label.textContent = "Copy";
+                    label.textContent = "העתקה";
                 }, 1500);
             }
         })
@@ -400,10 +395,10 @@ function requestQuizQuestion(session) {
             previousQuestions: [...session.previousQuestions],
         }, (response) => {
             if (chrome.runtime.lastError) {
-                resolve({ ok: false, error: "Connection error. Please try again." });
+                resolve({ ok: false, error: "שגיאת חיבור. אפשר לנסות שוב." });
                 return;
             }
-            resolve(response || { ok: false, error: "No response was received." });
+            resolve(response || { ok: false, error: "לא התקבלה תשובה." });
         });
     });
 }
@@ -428,21 +423,19 @@ function requestQuizTopics(loadingText, onResponse) {
         if (token !== quizRequestToken) {
             return;
         }
-        onResponse(body, failed || !response
-            ? { ok: false, error: "Connection error. Please try again." }
-            : response);
+        onResponse(body, failed || !response ? { ok: false, error: "שגיאת חיבור. אפשר לנסות שוב." } : response);
     });
 }
 /** Shows why a practice set could not be started. Returns false when it could. */
 function renderQuizStartProblem(body, response, retry) {
     if (!response.ok) {
         quizTopicsActive = false;
-        renderStatus(body, "error", response.error || "Error loading topics.", ...actionsForError(response.errorKind, retry));
+        renderStatus(body, "error", response.error || "שגיאה בטעינת הנושאים.", ...actionsForError(response.errorKind, retry));
         return true;
     }
     if (!response.enoughContent || !response.topics?.length || !response.quizSetId) {
         quizTopicsActive = false;
-        renderStatus(body, "info", "There is not enough lecture content to practice yet. Keep watching and try again soon.", retryAction(retry));
+        renderStatus(body, "info", "עדיין אין מספיק תוכן מההרצאה לתרגול. אפשר להמשיך לצפות ולנסות שוב בקרוב.", retryAction(retry));
         return true;
     }
     return false;
@@ -468,7 +461,7 @@ function buildScoreRing(correct, total) {
     const ratio = total > 0 ? correct / total : 0;
     const ring = el("div", "la-score-ring");
     ring.setAttribute("role", "img");
-    ring.setAttribute("aria-label", `Score ${correct} out of ${total}`);
+    ring.setAttribute("aria-label", `ציון: ${correct} מתוך ${total}`);
     ring.innerHTML = `
     <svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">
       <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#EFE5D9" stroke-width="12"></circle>
@@ -501,7 +494,7 @@ function previousSummaryAction() {
     const summary = cachedSummary;
     return summary
         ? {
-            label: "Show previous summary",
+            label: "הצגת הסיכום הקודם",
             icon: "summary",
             onClick: () => Controller.renderSummary(summary.html, summary.generatedAt),
         }
@@ -560,7 +553,7 @@ window.Controller = {
         if (existingPanel) {
             return existingPanel;
         }
-        const { panel, body, footer } = createSidePanel("lecture-chat-panel", "Lecture Chat");
+        const { panel, body, footer } = createSidePanel("lecture-chat-panel", "צ'אט על ההרצאה");
         const messages = el("div", "la-chat-messages");
         messages.id = "lecture-chat-messages";
         body.appendChild(messages);
@@ -572,20 +565,20 @@ window.Controller = {
           type="text"
           dir="auto"
           autocomplete="off"
-          placeholder="Ask anything about the lecture…"
-          aria-label="Ask a question about the lecture"
+          placeholder="אפשר לשאול כל דבר על ההרצאה…"
+          aria-label="שאלה על ההרצאה"
         />
         <button
           id="lecture-chat-send"
           type="button"
           class="la-send-button"
-          title="Send question"
-          aria-label="Send question"
+          title="שליחת השאלה"
+          aria-label="שליחת השאלה"
         >
           ${Icons.svg("send", 18)}
         </button>
       </div>
-      <div class="la-disclaimer">AI can make mistakes. Double-check important info.</div>
+      <div class="la-disclaimer">ה-AI עלול לטעות. כדאי לבדוק מידע חשוב.</div>
     `;
         const sendButton = document.getElementById("lecture-chat-send");
         const input = document.getElementById("lecture-chat-input");
@@ -649,8 +642,8 @@ window.Controller = {
         const quizBody = getQuizBody();
         if (quizBody) {
             setQuizFooter();
-            renderStatus(quizBody, "info", "A new lecture has started.", {
-                label: "Start a quiz",
+            renderStatus(quizBody, "info", "התחילה הרצאה חדשה.", {
+                label: "התחלת תרגול",
                 icon: "quiz",
                 onClick: () => Controller.loadQuizTopics(),
             });
@@ -658,8 +651,8 @@ window.Controller = {
         const summaryBody = getSummaryBody();
         if (summaryBody) {
             setSummaryExportEnabled(false);
-            renderStatus(summaryBody, "info", "A new lecture has started.", {
-                label: "Generate summary",
+            renderStatus(summaryBody, "info", "התחילה הרצאה חדשה.", {
+                label: "יצירת סיכום",
                 icon: "list",
                 onClick: () => Controller.generateSummary(),
             });
@@ -689,7 +682,7 @@ window.Controller = {
         else {
             const header = el("div", "la-answer-header");
             header.appendChild(iconElement("chat", 14, "la-answer-badge"));
-            header.appendChild(el("span", "la-answer-label", "Based on the lecture"));
+            header.appendChild(el("span", "la-answer-label", "על סמך ההרצאה"));
             const content = el("div", "la-answer-content");
             content.dir = "auto";
             message.appendChild(header);
@@ -719,7 +712,7 @@ window.Controller = {
             const content = loadingMessage.querySelector(".la-answer-content");
             if (content) {
                 content.innerHTML = `
-          <span class="lecture-chat-loading-dots" aria-label="Thinking...">
+          <span class="lecture-chat-loading-dots" aria-label="חושב...">
             <span></span><span></span><span></span>
           </span>
         `;
@@ -733,17 +726,17 @@ window.Controller = {
         }, (response) => {
             if (chrome.runtime.lastError) {
                 if (loadingMessage) {
-                    fillAssistantMessage(loadingMessage, "Connection error. Please try again.", true);
+                    fillAssistantMessage(loadingMessage, "שגיאת חיבור. אפשר לנסות שוב.", true);
                 }
                 return;
             }
             if (!response?.ok) {
                 if (loadingMessage) {
-                    fillAssistantMessage(loadingMessage, response?.error || "Error receiving a response from the server.", true, response?.errorKind === "not_signed_in" ? SIGN_IN_ACTION : undefined);
+                    fillAssistantMessage(loadingMessage, response?.error || "שגיאה בקבלת תשובה מהשרת.", true, response?.errorKind === "not_signed_in" ? SIGN_IN_ACTION : undefined);
                 }
                 return;
             }
-            const answer = response.answer || "No response was received from the server.";
+            const answer = response.answer || "לא התקבלה תשובה מהשרת.";
             if (loadingMessage) {
                 fillAssistantMessage(loadingMessage, answer, !response.answer);
             }
@@ -774,7 +767,7 @@ window.Controller = {
         quizSession = null;
         quizTopicsActive = false;
         quizRequestToken += 1;
-        const { panel, body, footer } = createSidePanel("lecture-quiz-panel", "Practice Quiz");
+        const { panel, body, footer } = createSidePanel("lecture-quiz-panel", "תרגול");
         const quizBody = el("div", "la-quiz-body");
         quizBody.id = "lecture-quiz-body";
         body.appendChild(quizBody);
@@ -801,7 +794,7 @@ window.Controller = {
         }
     },
     loadQuizTopics() {
-        requestQuizTopics("Finding topics from the lecture…", (body, response) => {
+        requestQuizTopics("מחפש נושאים מההרצאה…", (body, response) => {
             if (renderQuizStartProblem(body, response, () => Controller.loadQuizTopics())) {
                 return;
             }
@@ -816,8 +809,8 @@ window.Controller = {
         body.textContent = "";
         setQuizFooter();
         const intro = el("div", "la-quiz-intro");
-        intro.appendChild(el("h2", "la-quiz-title", "Choose a topic"));
-        intro.appendChild(el("p", "la-quiz-subtitle", `You'll get ${QUIZ_SET_SIZE} questions based on what the lecture covered.`));
+        intro.appendChild(el("h2", "la-quiz-title", "בחירת נושא"));
+        intro.appendChild(el("p", "la-quiz-subtitle", `${QUIZ_SET_SIZE} שאלות על סמך מה שנלמד בהרצאה.`));
         body.appendChild(intro);
         const list = el("div", "la-topic-list");
         for (const topic of topics) {
@@ -853,7 +846,7 @@ window.Controller = {
     // More questions on the same topic. The finished set has no questions left
     // on the server, so a new set is started first (one AI action).
     startNewQuizSet(topic) {
-        requestQuizTopics("Preparing new questions…", (body, response) => {
+        requestQuizTopics("מכין שאלות חדשות…", (body, response) => {
             if (renderQuizStartProblem(body, response, () => Controller.startNewQuizSet(topic))) {
                 return;
             }
@@ -869,7 +862,7 @@ window.Controller = {
         const token = ++quizRequestToken;
         session.failed = false;
         setQuizFooter();
-        renderStatus(body, "loading", "Preparing your question…");
+        renderStatus(body, "loading", "מכין את השאלה…");
         const pending = session.prefetched || requestQuizQuestion(session);
         session.prefetched = null;
         const response = await pending;
@@ -884,12 +877,12 @@ window.Controller = {
             else {
                 session.failed = true;
             }
-            renderStatus(body, "error", response.error || "Error preparing the question.", ...actionsForError(response.errorKind, () => Controller.loadNextQuizQuestion()));
+            renderStatus(body, "error", response.error || "שגיאה בהכנת השאלה.", ...actionsForError(response.errorKind, () => Controller.loadNextQuizQuestion()));
             return;
         }
         if (!response.enoughContent || !response.options?.length) {
-            renderStatus(body, "info", "A question cannot be prepared for this topic right now.", {
-                label: "Choose another topic",
+            renderStatus(body, "info", "לא ניתן להכין שאלה בנושא הזה כרגע.", {
+                label: "בחירת נושא אחר",
                 onClick: () => Controller.loadQuizTopics(),
             });
             return;
@@ -911,11 +904,11 @@ window.Controller = {
         }
         const progress = el("div", "la-quiz-progress");
         const progressRow = el("div", "la-quiz-progress-row");
-        progressRow.appendChild(el("span", "la-quiz-counter", `Question ${session.index + 1} of ${QUIZ_SET_SIZE}`));
+        progressRow.appendChild(el("span", "la-quiz-counter", `שאלה ${session.index + 1} מתוך ${QUIZ_SET_SIZE}`));
         if (session.streak >= 2) {
             const streak = el("span", "la-streak");
             streak.appendChild(iconElement("flame", 13));
-            streak.appendChild(el("span", "", `${session.streak} in a row`));
+            streak.appendChild(el("span", "", `${session.streak} ברצף`));
             progressRow.appendChild(streak);
         }
         const bar = el("div", "la-progress-track");
@@ -939,7 +932,7 @@ window.Controller = {
         options.forEach((option, index) => {
             const button = el("button", "lecture-quiz-option");
             button.type = "button";
-            const letter = el("span", "la-option-letter", "ABCD"[index] || "");
+            const letter = el("span", "la-option-letter", "אבגד"[index] || "");
             const label = el("span", "la-option-text");
             label.dir = "auto";
             Controller.renderMathInto(label, option.text);
@@ -988,17 +981,17 @@ window.Controller = {
         const feedback = el("div", `la-feedback lecture-quiz-explanation ${isCorrect ? "is-correct" : "is-incorrect"}`);
         const title = el("div", "la-feedback-title");
         title.appendChild(iconElement(isCorrect ? "check" : "alert", 16));
-        title.appendChild(el("span", "", isCorrect ? "Correct!" : "Not quite"));
+        title.appendChild(el("span", "", isCorrect ? "נכון!" : "לא מדויק"));
         feedback.appendChild(title);
         const explanation = el("div", "la-feedback-text");
         explanation.dir = "auto";
         Controller.renderMathInto(explanation, chosen.explanation);
         feedback.appendChild(explanation);
         if (!isCorrect && correctOption) {
-            // The English label sits on its own line so it doesn't set the
-            // direction of a Hebrew explanation.
+            // The Hebrew label sits on its own line so it doesn't set the
+            // direction of an English explanation.
             const correctBlock = el("div", "la-feedback-correct");
-            correctBlock.appendChild(el("div", "la-feedback-label", "Correct answer"));
+            correctBlock.appendChild(el("div", "la-feedback-label", "התשובה הנכונה"));
             const correctExplanation = el("div", "la-feedback-text");
             correctExplanation.dir = "auto";
             Controller.renderMathInto(correctExplanation, correctOption.explanation);
@@ -1011,11 +1004,11 @@ window.Controller = {
             fill.style.width = `${(session.index / QUIZ_SET_SIZE) * 100}%`;
         }
         const isLast = session.index >= QUIZ_SET_SIZE;
-        const endButton = makeButton("la-button la-button-secondary", "End");
+        const endButton = makeButton("la-button la-button-secondary", "סיום");
         endButton.addEventListener("click", () => {
             Controller.renderQuizResults();
         });
-        const nextButton = makeButton("la-button la-button-primary lecture-quiz-btn-primary", isLast ? "See results" : "Next question", { name: "arrow", position: "end" });
+        const nextButton = makeButton("la-button la-button-primary lecture-quiz-btn-primary", isLast ? "לתוצאות" : "לשאלה הבאה", { name: "arrow", position: "end" });
         nextButton.addEventListener("click", () => {
             if (isLast) {
                 Controller.renderQuizResults();
@@ -1051,19 +1044,19 @@ window.Controller = {
         summary.appendChild(buildScoreRing(session.correct, answered));
         const heading = el("h2", "la-quiz-title");
         if (ratio >= 0.8) {
-            heading.append("Great ");
-            heading.appendChild(el("span", "la-marker", "work!"));
+            heading.append("עבודה ");
+            heading.appendChild(el("span", "la-marker", "מצוינת!"));
         }
         else if (ratio >= 0.5) {
-            heading.append("Good ");
-            heading.appendChild(el("span", "la-marker", "effort!"));
+            heading.append("מאמץ ");
+            heading.appendChild(el("span", "la-marker", "יפה!"));
         }
         else {
-            heading.append("Keep ");
-            heading.appendChild(el("span", "la-marker", "practicing"));
+            heading.append("כדאי ");
+            heading.appendChild(el("span", "la-marker", "להמשיך לתרגל"));
         }
         summary.appendChild(heading);
-        summary.appendChild(el("p", "la-quiz-subtitle", `You answered ${session.correct} of ${answered} correctly.`));
+        summary.appendChild(el("p", "la-quiz-subtitle", `תשובות נכונות: ${session.correct} מתוך ${answered}.`));
         body.appendChild(summary);
         const card = el("div", "la-results-card");
         const topicLabel = el("div", "la-section-label", session.topic);
@@ -1081,11 +1074,11 @@ window.Controller = {
         body.appendChild(card);
         body.scrollTop = 0;
         const topic = session.topic;
-        const topicsButton = makeButton("la-button la-button-secondary", "Change topic");
+        const topicsButton = makeButton("la-button la-button-secondary", "נושא אחר");
         topicsButton.addEventListener("click", () => {
             Controller.loadQuizTopics();
         });
-        const againButton = makeButton("la-button la-button-primary", "New questions", {
+        const againButton = makeButton("la-button la-button-primary", "שאלות חדשות", {
             name: "retry",
             position: "start",
         });
@@ -1104,12 +1097,12 @@ window.Controller = {
         cachedSummary = null;
         summaryRequestPending = false;
         summaryRequestToken += 1;
-        const { panel, body, footer } = createSidePanel("lecture-summary-panel", "Lecture Summary");
+        const { panel, body, footer } = createSidePanel("lecture-summary-panel", "סיכום ההרצאה");
         const summaryBody = el("div", "la-summary-body");
         summaryBody.id = "lecture-summary-body";
         body.appendChild(summaryBody);
         footer.classList.add("la-footer-actions");
-        const exportButton = makeButton("la-button la-button-secondary", "Export PDF", {
+        const exportButton = makeButton("la-button la-button-secondary", "ייצוא ל-PDF", {
             name: "download",
             position: "start",
         });
@@ -1120,7 +1113,7 @@ window.Controller = {
                 Controller.printSummaryHtml(cachedSummary.html);
             }
         });
-        const practiceButton = makeButton("la-button la-button-primary", "Practice this", {
+        const practiceButton = makeButton("la-button la-button-primary", "תרגול החומר", {
             name: "arrow",
             position: "end",
         });
@@ -1158,7 +1151,7 @@ window.Controller = {
         summaryRequestPending = true;
         const token = ++summaryRequestToken;
         setSummaryExportEnabled(false);
-        renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
+        renderStatus(body, "loading", "כותב את הסיכום… זה יכול לקחת עד דקה.");
         // The board flush masks this panel only if the page reports it first.
         BoardState.report();
         chrome.runtime.sendMessage({ type: "GENERATE_SUMMARY" }, (response) => {
@@ -1172,7 +1165,7 @@ window.Controller = {
             const currentBody = getSummaryBody();
             if (failed) {
                 if (currentBody) {
-                    renderStatus(currentBody, "error", "Connection error. Please try again.", retryAction(() => Controller.generateSummary()));
+                    renderStatus(currentBody, "error", "שגיאת חיבור. אפשר לנסות שוב.", retryAction(() => Controller.generateSummary()));
                 }
                 return;
             }
@@ -1189,7 +1182,7 @@ window.Controller = {
                 if (actions.length === 0 && previous) {
                     actions.push(previous);
                 }
-                renderStatus(currentBody, "error", response?.error || "Error generating summary.", ...actions);
+                renderStatus(currentBody, "error", response?.error || "שגיאה ביצירת הסיכום.", ...actions);
             }
         });
     },
@@ -1202,12 +1195,12 @@ window.Controller = {
         }
         body.textContent = "";
         const toolbar = el("div", "la-summary-toolbar");
-        const time = generatedAt.toLocaleTimeString([], {
+        const time = generatedAt.toLocaleTimeString("he", {
             hour: "2-digit",
             minute: "2-digit",
         });
-        toolbar.appendChild(el("span", "la-summary-meta", `Generated at ${time}`));
-        const regenerate = makeButton("la-ghost-button", "Regenerate", {
+        toolbar.appendChild(el("span", "la-summary-meta", `נוצר בשעה ${time}`));
+        const regenerate = makeButton("la-ghost-button", "יצירה מחדש", {
             name: "retry",
             position: "start",
         });
@@ -1277,6 +1270,9 @@ window.Controller = {
             }
             if (expression !== null) {
                 const span = document.createElement("span");
+                // Also keeps the formula out of the dir="auto" detection, so Hebrew
+                // text that starts with one stays right-to-left.
+                span.dir = "ltr";
                 try {
                     span.innerHTML = katex.renderToString(expression, {
                         displayMode: isDisplay,

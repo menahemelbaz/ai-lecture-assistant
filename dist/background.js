@@ -7,7 +7,7 @@ import { ServerAuth } from "./background/serverAuth.js";
 import { TabCaptureController } from "./background/tabCaptureController.js";
 import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
-import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
+import { describeCaptureFailure, SIGN_IN_MESSAGE, UNEXPECTED_ERROR_MESSAGE, } from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
 import { BOARD_CAPTURE_STORAGE_KEY, isBoardCaptureEnabled, isBoardDebugFramesEnabled, isBoardSwitchOn, MAX_BOARD_UI_RECTS, } from "./config/board.js";
 import { hasPrivacyConsent, PRIVACY_CONSENT_STORAGE_KEY } from "./config/privacy.js";
@@ -288,9 +288,21 @@ function describeOnScreen(onScreen) {
         ? `[On screen now at video time ${now}]`
         : `[On screen now at video time ${now}: Board ${TranscriptStore.formatVideoTime(onScreen.boardVideoTime)}]`;
 }
+const NO_SESSION_MESSAGE = "אין הרצאה פעילה בלשונית הזו.";
+/** Requests whose error text is shown to the user (panels and options page). */
+const USER_FACING_REQUESTS = [
+    "ASK_LECTURE",
+    "QUIZ_TOPICS",
+    "QUIZ_QUESTION",
+    "GENERATE_SUMMARY",
+    "AUTH_SIGN_IN",
+    "AUTH_SIGN_OUT",
+    "AUTH_STATUS",
+    "AUTH_DELETE_ACCOUNT",
+];
 const LECTURE_CHANGED_RESPONSE = {
     ok: false,
-    error: "The lecture changed while this was being prepared. Please try again.",
+    error: "ההרצאה התחלפה בזמן ההכנה. אפשר לנסות שוב.",
 };
 /**
  * Runs a request that covers the lecture up to now: transcribes the audio
@@ -511,7 +523,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (!question) {
                 return {
                     ok: false,
-                    error: "No valid question was received.",
+                    error: "לא התקבלה שאלה תקינה.",
                 };
             }
             const rejected = await AskLectureClient.checkQuestion(question);
@@ -561,7 +573,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Start a practice set: topics plus the id that covers its questions.
         if (msg && msg.type === "QUIZ_TOPICS") {
             return await runWithLatestTranscript(sender.tab?.id, async (transcript) => transcript === null
-                ? { ok: false, error: "No active session for this tab" }
+                ? { ok: false, error: NO_SESSION_MESSAGE }
                 : await QuizClient.fetchTopics(transcript));
         }
         // Generate a single question for the selected topic.
@@ -570,7 +582,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (transcript === null) {
                 return {
                     ok: false,
-                    error: "No active session for this tab",
+                    error: NO_SESSION_MESSAGE,
                 };
             }
             const quizSetId = msg.quizSetId;
@@ -578,14 +590,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 return {
                     ok: false,
                     errorKind: "quiz_set_invalid",
-                    error: "This quiz is no longer available. Start a new quiz.",
+                    error: "התרגול הזה כבר לא זמין. אפשר להתחיל תרגול חדש.",
                 };
             }
             const topic = msg.topic?.trim();
             if (!topic) {
                 return {
                     ok: false,
-                    error: "No topic provided",
+                    error: "לא נבחר נושא.",
                 };
             }
             // Accept only a short list of short strings from the content script.
@@ -602,13 +614,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 if (transcript === null) {
                     return {
                         ok: false,
-                        error: "No active transcript session for this tab",
+                        error: NO_SESSION_MESSAGE,
                     };
                 }
                 if (!transcript) {
                     return {
                         ok: false,
-                        error: "No transcript is available for summarization. Please start recording first.",
+                        error: "עדיין אין תמלול לסיכום. אפשר להפעיל את הסרטון ואז לנסות שוב.",
                     };
                 }
                 return await SummaryClient.generateSummaryHtml(transcript);
@@ -621,7 +633,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })()
         .then(sendResponse)
         .catch((err) => {
-        const errorMessage = err instanceof Error ? err.message : "Unexpected background error";
+        console.error("Failed to handle a message:", err);
+        const errorMessage = USER_FACING_REQUESTS.includes(msg?.type ?? "")
+            ? UNEXPECTED_ERROR_MESSAGE
+            : err instanceof Error
+                ? err.message
+                : "Unexpected background error";
         sendResponse({
             ok: false,
             error: errorMessage,

@@ -1,37 +1,41 @@
 // All user-facing wording for failed server requests, shared by chat, quiz,
-// summary and the capture banner so it stays consistent.
+// summary, the options page and the capture banner so it stays consistent.
+/** Times more than six days away (the monthly reset) show the date, not the weekday. */
+function isDistant(date) {
+    const sixDaysMs = 6 * 24 * 60 * 60 * 1000;
+    return date.getTime() - Date.now() > sixDaysMs;
+}
 /**
  * Reset times arrive as ISO dates and are shown in the user's time zone, in
- * English like the rest of the UI. Times more than six days away (the monthly
- * free-tier reset) show the date instead of the weekday.
+ * Hebrew and with the "on" prefix ("ביום שישי בשעה 00:00").
  */
 export function formatResetTime(iso) {
     const date = new Date(iso ?? "");
     if (Number.isNaN(date.getTime())) {
         return null;
     }
-    const sixDaysMs = 6 * 24 * 60 * 60 * 1000;
-    const day = date.getTime() - Date.now() > sixDaysMs
-        ? { month: "short", day: "numeric" }
-        : { weekday: "short" };
-    return date.toLocaleString("en", {
-        ...day,
+    const time = date.toLocaleTimeString("he", {
         hour: "2-digit",
         minute: "2-digit",
         hourCycle: "h23",
     });
+    const day = isDistant(date)
+        ? `ב-${date.toLocaleDateString("he", { month: "long", day: "numeric" })}`
+        : `ב${date.toLocaleDateString("he", { weekday: "long" })}`;
+    return `${day} בשעה ${time}`;
 }
-export const SIGN_IN_MESSAGE = "Sign in to use AI Lecture Assistant.";
+export const SIGN_IN_MESSAGE = "יש להתחבר כדי להשתמש בעוזר ההרצאות.";
+export const UNEXPECTED_ERROR_MESSAGE = "משהו השתבש. אפשר לנסות שוב.";
 /**
  * Shown when the server's rate limit refused a request. Ask, summary and quiz
  * are never retried automatically: the user tries again.
  */
 function describeRateLimit(retryAfterSeconds) {
     if (retryAfterSeconds === undefined) {
-        return "Too many requests. Please wait a moment and try again.";
+        return "נשלחו יותר מדי בקשות. אפשר לנסות שוב בעוד רגע.";
     }
     const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
-    return `Too many requests. Please wait ${seconds} second${seconds === 1 ? "" : "s"} and try again.`;
+    return `נשלחו יותר מדי בקשות. אפשר לנסות שוב בעוד ${seconds === 1 ? "שנייה" : `${seconds} שניות`}.`;
 }
 /** Chat, summary and quiz errors. */
 export function describeFailure(failure) {
@@ -41,26 +45,26 @@ export function describeFailure(failure) {
             return SIGN_IN_MESSAGE;
         case "quota_exceeded":
             return failure.quota === "audio"
-                ? `You've used all of today's transcription minutes. They reset ${reset ?? "at midnight Israel time"}. Chat, summary and quiz still work on what was already transcribed.`
-                : `You've used all of today's AI actions. They reset ${reset ?? "at midnight Israel time"}. Transcription continues.`;
+                ? `דקות התמלול להיום נוצלו. הן יתחדשו ${reset ?? "בחצות לפי שעון ישראל"}. הצ'אט, הסיכום והתרגול עדיין פועלים על מה שכבר תומלל.`
+                : `פעולות ה-AI להיום נוצלו. הן יתחדשו ${reset ?? "בחצות לפי שעון ישראל"}. התמלול ממשיך.`;
         case "free_tier_paused":
-            return `The free service has reached its limit for this month. It will be available again ${reset ?? "next month"}.`;
+            return `השירות החינמי הגיע למגבלה החודשית. הוא יהיה זמין שוב ${reset ?? "בחודש הבא"}.`;
         case "quiz_set_invalid":
-            return "This quiz is no longer available. Start a new quiz to keep practicing.";
+            return "התרגול הזה כבר לא זמין. אפשר להתחיל תרגול חדש כדי להמשיך.";
         case "rate_limited":
             return describeRateLimit(failure.retryAfterSeconds);
         case "too_large":
-            return "The lecture is too long to send in one request.";
+            return "ההרצאה ארוכה מדי לשליחה בבקשה אחת.";
         case "service_busy":
-            return "The service is busy right now. Please try again shortly.";
+            return "השירות עמוס כרגע. אפשר לנסות שוב בעוד זמן קצר.";
         case "timeout":
-            return "The request took too long. Please try again.";
+            return "הבקשה נמשכה יותר מדי זמן. אפשר לנסות שוב.";
         case "upstream_failed":
-            return "The AI service could not answer. Please try again.";
+            return "שירות ה-AI לא הצליח לענות. אפשר לנסות שוב.";
         case "network":
-            return "Could not reach the server. Check your connection and try again.";
+            return "לא ניתן להגיע לשרת. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.";
         default:
-            return "Something went wrong. Please try again.";
+            return UNEXPECTED_ERROR_MESSAGE;
     }
 }
 /**
@@ -74,18 +78,18 @@ export function describeCaptureFailure(failure) {
         case "free_tier_paused":
             return describeFailure(failure);
         case "network":
-            return "Part of the lecture was not transcribed: the server could not be reached. Check your connection.";
+            return "חלק מההרצאה לא תומלל: לא ניתן היה להגיע לשרת. כדאי לבדוק את החיבור לאינטרנט.";
         case "service_busy":
-            return "Part of the lecture was not transcribed: the service is busy right now.";
+            return "חלק מההרצאה לא תומלל: השירות עמוס כרגע.";
         case "timeout":
-            return "Part of the lecture was not transcribed: the service took too long to answer.";
+            return "חלק מההרצאה לא תומלל: השירות לא ענה בזמן.";
         case "upstream_failed":
-            return "Part of the lecture was not transcribed: the AI service could not process it.";
+            return "חלק מההרצאה לא תומלל: שירות ה-AI לא הצליח לעבד אותו.";
         case "too_large":
-            return "Part of the lecture was not transcribed: the audio segment was too large.";
+            return "חלק מההרצאה לא תומלל: קטע האודיו היה גדול מדי.";
         case "rate_limited":
-            return "Part of the lecture was not transcribed: too many requests were sent to the server in a short time.";
+            return "חלק מההרצאה לא תומלל: נשלחו יותר מדי בקשות לשרת בזמן קצר.";
         default:
-            return "Part of the lecture was not transcribed because of an unexpected problem.";
+            return "חלק מההרצאה לא תומלל בגלל בעיה לא צפויה.";
     }
 }

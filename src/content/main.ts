@@ -128,7 +128,7 @@ function showCaptureBanner(
   const closeButton = document.createElement("button");
   closeButton.className = "lecture-error-close";
   closeButton.type = "button";
-  closeButton.setAttribute("aria-label", "Dismiss");
+  closeButton.setAttribute("aria-label", "סגירה");
   closeButton.textContent = "✕";
   closeButton.addEventListener("click", dismissCaptureError);
 
@@ -144,7 +144,7 @@ function showCaptureBanner(
 /** Describes a transcription problem, with a shortcut to the options page. */
 function showCaptureError(message: string, errorKind?: ServerErrorKind): void {
   showCaptureBanner(message, "error", {
-    label: errorKind === "not_signed_in" ? "Sign in with Google" : "Open settings",
+    label: errorKind === "not_signed_in" ? "התחברות עם Google" : "פתיחת ההגדרות",
     onClick: openOptionsPage,
   });
 }

@@ -20,10 +20,13 @@ const ICON_PATHS = {
     flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/>',
     alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
 };
+/** Icons that point along the reading direction; the CSS mirrors them for RTL. */
+const DIRECTIONAL_ICONS = new Set(["chevron", "arrow", "send", "list"]);
 window.Icons = {
     svg(name, size = 18) {
         const paths = ICON_PATHS[name] || "";
-        return (`<svg class="la-icon" width="${size}" height="${size}" viewBox="0 0 24 24" ` +
+        const className = DIRECTIONAL_ICONS.has(name) ? "la-icon la-icon-directional" : "la-icon";
+        return (`<svg class="${className}" width="${size}" height="${size}" viewBox="0 0 24 24" ` +
             'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
             `stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`);
     },

@@ -98,7 +98,7 @@ export function buildSummaryHtml(summary: string): string {
   const body = renderMarkdown(summary);
 
   return `<!DOCTYPE html>
-<html>
+<html lang="he" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <title>AI Lecture Assistant</title>
@@ -156,7 +156,7 @@ export function buildSummaryHtml(summary: string): string {
       .rule {
         height: 3px;
         width: 100%;
-        background: linear-gradient(90deg, #f58a2a 0%, #ffd89b 100%);
+        background: linear-gradient(270deg, #f58a2a 0%, #ffd89b 100%);
         border-radius: 2px;
         margin-bottom: 28px;
       }

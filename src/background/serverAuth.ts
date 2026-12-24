@@ -145,17 +145,17 @@ function describeWebAuthFlowError(err: unknown): { errorKind: AuthErrorKind; err
   const message = err instanceof Error ? err.message : String(err);
 
   if (/did not approve|cancel|closed/i.test(message)) {
-    return { errorKind: "cancelled", error: "Sign-in was cancelled." };
+    return { errorKind: "cancelled", error: "ההתחברות בוטלה." };
   }
 
   if (/could not be loaded|network|offline/i.test(message)) {
     return {
       errorKind: "network",
-      error: "Could not reach Google. Check your connection and try again.",
+      error: "לא ניתן להגיע ל-Google. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.",
     };
   }
 
-  return { errorKind: "google_error", error: "Google sign-in failed. Please try again." };
+  return { errorKind: "google_error", error: "ההתחברות עם Google נכשלה. אפשר לנסות שוב." };
 }
 
 /** Opens Google's sign-in and returns the ID token from the redirect URL. */
@@ -186,7 +186,7 @@ async function getGoogleIdToken(nonce: string): Promise<AuthResult<string>> {
   }
 
   if (!redirect) {
-    return fail("cancelled", "Sign-in was cancelled.");
+    return fail("cancelled", "ההתחברות בוטלה.");
   }
 
   // The implicit flow returns its values in the URL fragment.
@@ -194,21 +194,21 @@ async function getGoogleIdToken(nonce: string): Promise<AuthResult<string>> {
   const googleError = params.get("error");
 
   if (googleError === "access_denied") {
-    return fail("cancelled", "Sign-in was cancelled.");
+    return fail("cancelled", "ההתחברות בוטלה.");
   }
 
   if (googleError) {
-    return fail("google_error", `Google sign-in failed (${googleError}).`);
+    return fail("google_error", `ההתחברות עם Google נכשלה (${googleError}).`);
   }
 
   if (params.get("state") !== state) {
-    return fail("google_error", "Google sign-in returned an unexpected response.");
+    return fail("google_error", "התקבלה תשובה לא צפויה מ-Google.");
   }
 
   const idToken = params.get("id_token");
 
   if (!idToken) {
-    return fail("google_error", "Google did not return a sign-in token.");
+    return fail("google_error", "לא התקבל אישור התחברות מ-Google.");
   }
 
   return { ok: true, data: idToken };
@@ -229,7 +229,7 @@ async function signIn(): Promise<AuthResponse> {
   });
 
   if (!response) {
-    return fail("network", "Could not reach the server. Check your connection and try again.");
+    return fail("network", "לא ניתן להגיע לשרת. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.");
   }
 
   const body = (await response.json().catch(() => null)) as
@@ -239,15 +239,15 @@ async function signIn(): Promise<AuthResponse> {
     if (body?.errorKind === "invalid_google_token") {
       return fail(
         "invalid_google_token",
-        "Google sign-in could not be verified. Please try again.",
+        "לא ניתן היה לאמת את ההתחברות עם Google. אפשר לנסות שוב.",
       );
     }
 
     if (response.status === 503) {
-      return fail("server_busy", "The server is busy right now. Please try again shortly.");
+      return fail("server_busy", "השרת עמוס כרגע. אפשר לנסות שוב בעוד זמן קצר.");
     }
 
-    return fail("server_error", `Sign-in failed (server returned ${response.status}).`);
+    return fail("server_error", `ההתחברות נכשלה (קוד שגיאה ${response.status}).`);
   }
 
   const session = {
@@ -257,7 +257,7 @@ async function signIn(): Promise<AuthResponse> {
   };
 
   if (!isStoredSession(session)) {
-    return fail("server_error", "The server returned an unexpected sign-in response.");
+    return fail("server_error", "התקבלה תשובה לא צפויה מהשרת בזמן ההתחברות.");
   }
 
   await saveSession(session);
@@ -317,7 +317,7 @@ async function deleteAccount(): Promise<AuthResponse> {
     return {
       ok: false,
       errorKind,
-      error: `Your account was not deleted. ${describeFailure(result)}`,
+      error: `החשבון לא נמחק. ${describeFailure(result)}`,
     };
   }
 
@@ -344,7 +344,7 @@ async function getStatus(): Promise<AuthResponse> {
       ok: true,
       signedIn: true,
       email: session.email,
-      usageError: "Could not reach the server to load today's usage.",
+      usageError: "לא ניתן להגיע לשרת כדי לטעון את השימוש היומי.",
     };
   }
 
@@ -362,7 +362,7 @@ async function getStatus(): Promise<AuthResponse> {
       ok: true,
       signedIn: true,
       email: session.email,
-      usageError: `Could not load today's usage (server returned ${response.status}).`,
+      usageError: `לא ניתן לטעון את השימוש היומי (קוד שגיאה ${response.status}).`,
     };
   }
 

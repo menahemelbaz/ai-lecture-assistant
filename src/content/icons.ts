@@ -22,12 +22,16 @@ const ICON_PATHS: Record<string, string> = {
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
 };
 
+/** Icons that point along the reading direction; the CSS mirrors them for RTL. */
+const DIRECTIONAL_ICONS = new Set(["chevron", "arrow", "send", "list"]);
+
 window.Icons = {
   svg(name: string, size: number = 18): string {
     const paths = ICON_PATHS[name] || "";
+    const className = DIRECTIONAL_ICONS.has(name) ? "la-icon la-icon-directional" : "la-icon";
 
     return (
-      `<svg class="la-icon" width="${size}" height="${size}" viewBox="0 0 24 24" ` +
+      `<svg class="${className}" width="${size}" height="${size}" viewBox="0 0 24 24" ` +
       'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
       `stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`
     );
