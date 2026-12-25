@@ -109,6 +109,7 @@ function setupPanelDrag(panel) {
         panel.classList.add("is-dragging");
         event.preventDefault();
         placePanel(panel, event.clientX - offsetX, event.clientY - offsetY);
+        BoardState.reportThrottled();
     });
     const finishDrag = (event) => {
         if (event.pointerId !== pointerId) {
@@ -119,6 +120,9 @@ function setupPanelDrag(panel) {
         }
         panel.classList.remove("is-dragging");
         pointerId = null;
+        if (dragged) {
+            BoardState.report();
+        }
         dragged = false;
     };
     header.addEventListener("pointerup", finishDrag);
@@ -153,7 +157,13 @@ function createSidePanel(id, title) {
         titleElement.textContent = title;
     }
     panel.querySelector(".la-panel-close")?.addEventListener("click", () => {
-        hidePanel(panel);
+        closePanel(panel);
+    });
+    // The opening animation moves the panel a little: report where it ends up.
+    panel.addEventListener("animationend", (event) => {
+        if (event.target === panel) {
+            BoardState.report();
+        }
     });
     document.body.appendChild(panel);
     setupPanelDrag(panel);
@@ -187,12 +197,19 @@ function showPanel(panel) {
     else {
         positionPanelBesideMainButton(panel);
     }
+    // Board capture must mask the panel from now on.
+    BoardState.report();
 }
 function hidePanel(panel) {
     if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) {
         panel.hidePopover();
     }
     panel.style.display = "none";
+}
+/** The user closed the panel: hides it and tells board capture it is gone. */
+function closePanel(panel) {
+    hidePanel(panel);
+    BoardState.report();
 }
 /**
  * Opens a panel. While board capture runs, the board is taken first, so a
@@ -668,7 +685,7 @@ window.Controller = {
     toggleChatPanel() {
         const panel = Controller.createChat();
         if (isPanelOpen(panel)) {
-            hidePanel(panel);
+            closePanel(panel);
             return;
         }
         openPanel(panel, () => {
@@ -785,7 +802,7 @@ window.Controller = {
     toggleQuizPanel() {
         const panel = Controller.createQuizPanel();
         if (isPanelOpen(panel)) {
-            hidePanel(panel);
+            closePanel(panel);
             return;
         }
         openPanel(panel, ensureQuizContent);
@@ -1134,7 +1151,7 @@ window.Controller = {
     toggleSummaryPanel() {
         const panel = Controller.createSummaryPanel();
         if (isPanelOpen(panel)) {
-            hidePanel(panel);
+            closePanel(panel);
             return;
         }
         openPanel(panel, () => {

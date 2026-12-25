@@ -15,6 +15,8 @@
 //   3. No stable picture (a moving lecturer): once a minute, the calmest
 //      picture of that minute, if it differs enough from the last sent one.
 //   4. On pause, and before an AI request (flush: what is on screen now).
+// While one of our panels opens, moves or closes, the page state and the track
+// may disagree about where it is, so the regular checks pause (panelsUnsettled).
 // At least MIN_SEND_GAP_MS between sends, except big-change and flush sends,
 // which are capped at MAX_SENDS_PER_WINDOW per SEND_WINDOW_MS.
 
@@ -25,6 +27,19 @@ const CHECK_INTERVAL_MS = 2500;
 
 /** Page state older than this is not trusted (the page reports every 2.5 s). */
 const STATE_MAX_AGE_MS = 6000;
+
+/**
+ * After a panel opened, moved or closed, a track frame may still show it where
+ * it was (the track runs at 2 fps at most). For this long the regular checks
+ * wait, and the flush masks the previous place too.
+ */
+const PANEL_SETTLE_MS = 1000;
+
+/**
+ * A snapshot request older than this is not drawn: the page stopped waiting
+ * (BOARD_SNAPSHOT_TIMEOUT_MS in boardState.ts) and the panel is already open.
+ */
+const SNAPSHOT_MAX_DELAY_MS = 300;
 
 /** Less of the video than this inside the viewport: not checked. */
 const MIN_VISIBLE_FRACTION = 0.5;
@@ -251,6 +266,21 @@ let debugFrames = false;
 let sessionId: string | null = null;
 let page: { state: BoardPageState; receivedAt: number } | null = null;
 
+/**
+ * A snapshot was requested, so a panel is opening, and the page has not yet
+ * reported where it is.
+ */
+let panelOpening = false;
+
+/** When the reported panel areas last changed. */
+let panelsChangedAt = 0;
+
+/** Raised when a panel opens, moves or closes, to drop frames begun before it. */
+let panelVersion = 0;
+
+/** Panel areas (CSS px) replaced less than PANEL_SETTLE_MS ago. */
+let previousPanels: { rect: BoardUiRect; until: number }[] = [];
+
 /** The crop mapping last logged (logged again when it changes). */
 let loggedMapping = "";
 
@@ -298,6 +328,10 @@ function resetFrames(): void {
   periodStart = Date.now();
   sendTimes = [];
   shownBoard = null;
+  panelOpening = false;
+  panelsChangedAt = 0;
+  panelVersion += 1;
+  previousPanels = [];
 }
 
 /** Starts watching the tab's video track. `debug`: log sent frames as images. */
@@ -360,15 +394,49 @@ function setSession(lectureSessionId: string | null): void {
   BoardUploader.setActiveSession(lectureSessionId);
 }
 
+function panelRects(state: BoardPageState): BoardUiRect[] {
+  return state.uiRects.filter((ui) => ui.kind === "panel");
+}
+
+/** Notes a change of the panel areas between two page states. */
+function trackPanels(before: BoardPageState | null, after: BoardPageState): void {
+  const old = before ? panelRects(before) : [];
+
+  if (JSON.stringify(old) === JSON.stringify(panelRects(after))) {
+    return;
+  }
+
+  const now = Date.now();
+
+  panelVersion += 1;
+  panelsChangedAt = now;
+  previousPanels = [
+    ...previousPanels.filter(({ until }) => until > now),
+    ...old.map((rect) => ({ rect, until: now + PANEL_SETTLE_MS })),
+  ];
+}
+
+/** Whether a panel may be on the track somewhere else than the page state says. */
+function panelsUnsettled(now: number): boolean {
+  return panelOpening || now - panelsChangedAt < PANEL_SETTLE_MS;
+}
+
 /** The latest page state for this session. A pause sends the pending frame. */
 function setPageState(state: BoardPageState, lectureSessionId: string | undefined): void {
   if (!videoElement || lectureSessionId !== sessionId) {
     return;
   }
 
+  // Overtaken by a newer state on the way.
+  if (page && state.sentAt < page.state.sentAt) {
+    return;
+  }
+
   const wasPlaying = page !== null && !page.state.paused;
 
+  trackPanels(page?.state ?? null, state);
   page = { state, receivedAt: Date.now() };
+  panelOpening = false;
 
   if (state.paused && wasPlaying && pending && !pending.sent) {
     sendPreferClean(pending, "pause", Date.now());
@@ -523,11 +591,15 @@ function toTrackPixels(state: BoardPageState, video: HTMLVideoElement): CropRect
   return crop.width > 0 && crop.height > 0 ? crop : null;
 }
 
-/** Our UI rectangles as fractions of the video rectangle. */
-function toUnitRects(state: BoardPageState): UnitRect[] {
+/**
+ * Our UI rectangles as fractions of the video rectangle, with the places panels
+ * left a moment ago (they may still be on the track).
+ */
+function toUnitRects(state: BoardPageState, now: number): UnitRect[] {
   const { rect } = state;
+  const recent = previousPanels.filter(({ until }) => until > now).map((panel) => panel.rect);
 
-  return state.uiRects.map((ui) => ({
+  return [...state.uiRects, ...recent].map((ui) => ({
     x: (ui.x - rect.x) / rect.width,
     y: (ui.y - rect.y) / rect.height,
     width: ui.width / rect.width,
@@ -645,7 +717,7 @@ function look(now: number, video: HTMLVideoElement, allowPaused: boolean): Look 
     return null;
   }
 
-  const masks = toUnitRects(state);
+  const masks = toUnitRects(state, now);
   const covered = maskPixels(masks);
   const maskedFraction = covered.reduce((sum, value) => sum + value, 0) / covered.length;
 
@@ -727,12 +799,15 @@ async function encodeSource(
 
 /**
  * Encodes a look, or null if it fails or the session or capture changed
- * meanwhile (the frame would belong to another lecture).
+ * meanwhile (the frame would belong to another lecture). With `lookVersion`
+ * (panelVersion at the look), also null if a panel opened, moved or closed
+ * meanwhile: the frame may show it unmasked.
  */
 async function encodeForSession(
   video: HTMLVideoElement,
   seen: Look,
   now: number,
+  lookVersion?: number,
 ): Promise<Frame | null> {
   const checkedSession = sessionId;
 
@@ -740,6 +815,11 @@ async function encodeForSession(
     const frame = await encodeLook(video, seen, currentVideoTime(now));
 
     if (!frame || checkedSession !== sessionId || video !== videoElement) {
+      return null;
+    }
+
+    if (lookVersion !== undefined && lookVersion !== panelVersion) {
+      console.debug("Board frame dropped: a panel opened, moved or closed meanwhile.");
       return null;
     }
 
@@ -892,6 +972,13 @@ async function check(): Promise<void> {
   }
 
   const now = Date.now();
+
+  if (panelsUnsettled(now)) {
+    console.debug("Board check skipped: a panel is opening, moving or closing.");
+    return;
+  }
+
+  const lookVersion = panelVersion;
   const seen = look(now, video, false);
 
   if (!seen) {
@@ -948,7 +1035,7 @@ async function check(): Promise<void> {
       }
 
       encodes += 1;
-      return await encodeForSession(video, seen, now);
+      return await encodeForSession(video, seen, now, lookVersion);
     };
 
     const refreshPending =
@@ -983,7 +1070,7 @@ async function check(): Promise<void> {
       change <= CALM_FRACTION &&
       (!lastClean || now - lastClean.encodedAt >= CLEAN_FRAME_INTERVAL_MS)
     ) {
-      await encodeForSession(video, seen, now);
+      await encodeForSession(video, seen, now, lookVersion);
     }
   } finally {
     isChecking = false;
@@ -1035,12 +1122,31 @@ function takeSnapshot(state: BoardPageState, lectureSessionId: string | undefine
 
   const video = videoElement;
 
-  if (!video || sessionId === null || lectureSessionId !== sessionId) {
+  if (
+    !video ||
+    sessionId === null ||
+    lectureSessionId !== sessionId ||
+    page?.state !== state // Ignored: a newer state came first.
+  ) {
     return;
   }
 
+  // No regular check until the page reports the panel, and none begun before
+  // may keep its frame.
+  panelOpening = true;
+  panelVersion += 1;
+
   const startedAt = performance.now();
   const now = Date.now();
+
+  if (now - state.sentAt > SNAPSHOT_MAX_DELAY_MS) {
+    // An earlier snapshot is not this panel's either: the flush uses the last
+    // clean frame or the masked screen.
+    preOpen = null;
+    console.debug("Board snapshot before panel: not taken, the request came too late.");
+    return;
+  }
+
   const seen = look(now, video, true);
 
   if (!seen) {

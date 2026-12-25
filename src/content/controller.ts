@@ -161,6 +161,7 @@ function setupPanelDrag(panel: HTMLDivElement): void {
     event.preventDefault();
 
     placePanel(panel, event.clientX - offsetX, event.clientY - offsetY);
+    BoardState.reportThrottled();
   });
 
   const finishDrag = (event: PointerEvent): void => {
@@ -174,6 +175,11 @@ function setupPanelDrag(panel: HTMLDivElement): void {
 
     panel.classList.remove("is-dragging");
     pointerId = null;
+
+    if (dragged) {
+      BoardState.report();
+    }
+
     dragged = false;
   };
 
@@ -217,7 +223,14 @@ function createSidePanel(
   }
 
   panel.querySelector<HTMLButtonElement>(".la-panel-close")?.addEventListener("click", () => {
-    hidePanel(panel);
+    closePanel(panel);
+  });
+
+  // The opening animation moves the panel a little: report where it ends up.
+  panel.addEventListener("animationend", (event) => {
+    if (event.target === panel) {
+      BoardState.report();
+    }
   });
 
   document.body.appendChild(panel);
@@ -257,6 +270,9 @@ function showPanel(panel: HTMLDivElement): void {
   } else {
     positionPanelBesideMainButton(panel);
   }
+
+  // Board capture must mask the panel from now on.
+  BoardState.report();
 }
 
 function hidePanel(panel: HTMLDivElement): void {
@@ -265,6 +281,12 @@ function hidePanel(panel: HTMLDivElement): void {
   }
 
   panel.style.display = "none";
+}
+
+/** The user closed the panel: hides it and tells board capture it is gone. */
+function closePanel(panel: HTMLDivElement): void {
+  hidePanel(panel);
+  BoardState.report();
 }
 
 /**
@@ -930,7 +952,7 @@ window.Controller = {
     const panel = Controller.createChat();
 
     if (isPanelOpen(panel)) {
-      hidePanel(panel);
+      closePanel(panel);
       return;
     }
 
@@ -1095,7 +1117,7 @@ window.Controller = {
     const panel = Controller.createQuizPanel();
 
     if (isPanelOpen(panel)) {
-      hidePanel(panel);
+      closePanel(panel);
       return;
     }
 
@@ -1561,7 +1583,7 @@ window.Controller = {
     const panel = Controller.createSummaryPanel();
 
     if (isPanelOpen(panel)) {
-      hidePanel(panel);
+      closePanel(panel);
       return;
     }
 

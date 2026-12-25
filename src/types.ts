@@ -94,6 +94,8 @@ interface ViewportRect {
  * Sent by the content script; the offscreen document crops tab frames with it.
  */
 interface BoardPageState {
+  /** When the page built this state (Date.now()). */
+  sentAt: number;
   /** The part of the video inside the viewport (CSS px). */
   rect: ViewportRect;
   /** Share of the video's area inside the viewport, 0..1. */
