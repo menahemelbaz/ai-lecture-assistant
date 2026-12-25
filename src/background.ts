@@ -147,6 +147,7 @@ function isBoardPageState(value: unknown): value is BoardPageState {
   return (
     isViewportRect(state.rect) &&
     [
+      state.sentAt,
       state.visibleFraction,
       state.innerWidth,
       state.innerHeight,

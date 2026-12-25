@@ -77,6 +77,8 @@ interface Window {
      * request, so a panel that just opened is masked in the board flush.
      */
     report(): void;
+    /** While a panel is dragged: like report(), but at most every 200 ms. */
+    reportThrottled(): void;
     /**
      * Before a panel opens: lets the offscreen document take the board without
      * the panel over it. Resolves within 300 ms; at once when no video is tracked.

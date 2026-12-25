@@ -12,6 +12,9 @@ const BOARD_STATE_INTERVAL_MS = 2500;
 /** Scroll and resize fire often; their reports are combined over this delay. */
 const BOARD_STATE_SETTLE_MS = 250;
 
+/** While a panel is dragged, its position is reported at most this often. */
+const BOARD_STATE_DRAG_MS = 200;
+
 /**
  * The extension's own visible UI: the round main button, the three action
  * buttons, the side panels and the error banner. Where it is drawn over the
@@ -35,6 +38,16 @@ let boardVideo: HTMLVideoElement | null = null;
 let boardDebug = false;
 let boardTimerId: number | null = null;
 let boardSettleTimerId: number | null = null;
+let boardDragTimerId: number | null = null;
+
+/** The panel moved again since the last throttled report. */
+let boardDragMoved = false;
+
+/**
+ * The snapshot a panel is waiting for. Until it is done no other state is sent:
+ * it would be newer than the snapshot, but still without the panel.
+ */
+let pendingSnapshot: Promise<void> | null = null;
 
 /** Removes every listener added for the tracked video. */
 let boardListeners: AbortController | null = null;
@@ -92,11 +105,14 @@ function intersect(rect: ViewportRect, area: ViewportRect): ViewportRect | null 
 /**
  * Whether the element is painted: neither it nor any ancestor has display
  * none or opacity 0, and it is not visibility hidden. Uses checkVisibility
- * (Chrome 121+), else walks the ancestors.
+ * (Chrome 121+), else walks the ancestors. Opacity is ignored for panels: their
+ * opening animation starts at 0, and they must be masked from the first moment.
  */
 function isRendered(element: HTMLElement): boolean {
+  const checkOpacity = !element.matches(PANEL_SELECTOR);
+
   if (typeof element.checkVisibility === "function") {
-    return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    return element.checkVisibility({ checkOpacity, checkVisibilityCSS: true });
   }
 
   const { visibility } = getComputedStyle(element);
@@ -108,7 +124,7 @@ function isRendered(element: HTMLElement): boolean {
   for (let node: Element | null = element; node; node = node.parentElement) {
     const style = getComputedStyle(node);
 
-    if (style.display === "none" || Number(style.opacity) === 0) {
+    if (style.display === "none" || (checkOpacity && Number(style.opacity) === 0)) {
       return false;
     }
   }
@@ -176,6 +192,7 @@ function buildBoardState(video: HTMLVideoElement): BoardPageState {
   const pictureArea = picture.width * picture.height;
 
   const boardState: BoardPageState = {
+    sentAt: Date.now(),
     rect,
     visibleFraction: pictureArea > 0 ? (rect.width * rect.height) / pictureArea : 0,
     innerWidth: window.innerWidth,
@@ -194,7 +211,7 @@ function buildBoardState(video: HTMLVideoElement): BoardPageState {
 function reportBoardState(): void {
   const video = boardVideo;
 
-  if (!video) {
+  if (!video || pendingSnapshot) {
     return;
   }
 
@@ -210,6 +227,7 @@ function reportBoardState(): void {
  * Before a panel opens: asks the offscreen document to take the board as it is
  * now, without the panel over it. Resolves when the picture is taken, after
  * BOARD_SNAPSHOT_TIMEOUT_MS at most, or at once when no video is tracked.
+ * The caller reports the state once the panel is shown.
  */
 function snapshotBeforePanel(): Promise<void> {
   const video = boardVideo;
@@ -218,20 +236,40 @@ function snapshotBeforePanel(): Promise<void> {
     return Promise.resolve();
   }
 
+  pendingSnapshot ??= requestSnapshot(video);
+
+  return pendingSnapshot;
+}
+
+function requestSnapshot(video: HTMLVideoElement): Promise<void> {
   const boardState = buildBoardState(video);
   const startedAt = performance.now();
 
   return new Promise((resolve) => {
+    const finish = () => {
+      pendingSnapshot = null;
+      resolve();
+    };
+
+    let timedOut = false;
+
     const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+
       if (boardDebug) {
         console.debug(`Board snapshot: no reply in ${BOARD_SNAPSHOT_TIMEOUT_MS} ms, panel opens.`);
       }
 
-      resolve();
+      finish();
     }, BOARD_SNAPSHOT_TIMEOUT_MS);
 
     chrome.runtime.sendMessage({ type: "BOARD_SNAPSHOT", boardState }, () => {
       void chrome.runtime.lastError;
+
+      if (timedOut) {
+        return;
+      }
+
       window.clearTimeout(timeoutId);
 
       if (boardDebug) {
@@ -240,7 +278,7 @@ function snapshotBeforePanel(): Promise<void> {
         );
       }
 
-      resolve();
+      finish();
     });
   });
 }
@@ -257,6 +295,25 @@ function reportBoardStateSoon(): void {
   }, BOARD_STATE_SETTLE_MS);
 }
 
+/** While a panel is dragged: reports at once, then at most every BOARD_STATE_DRAG_MS. */
+function reportBoardStateThrottled(): void {
+  if (boardDragTimerId !== null) {
+    boardDragMoved = true;
+    return;
+  }
+
+  boardDragMoved = false;
+  reportBoardState();
+
+  boardDragTimerId = window.setTimeout(() => {
+    boardDragTimerId = null;
+
+    if (boardDragMoved) {
+      reportBoardStateThrottled();
+    }
+  }, BOARD_STATE_DRAG_MS);
+}
+
 /** Stops reporting. */
 function stopBoardState(): void {
   boardListeners?.abort();
@@ -270,6 +327,11 @@ function stopBoardState(): void {
   if (boardSettleTimerId !== null) {
     window.clearTimeout(boardSettleTimerId);
     boardSettleTimerId = null;
+  }
+
+  if (boardDragTimerId !== null) {
+    window.clearTimeout(boardDragTimerId);
+    boardDragTimerId = null;
   }
 
   boardVideo = null;
@@ -309,5 +371,6 @@ window.BoardState = {
   track: trackBoardVideo,
   stop: stopBoardState,
   report: reportBoardState,
+  reportThrottled: reportBoardStateThrottled,
   snapshot: snapshotBeforePanel,
 };
