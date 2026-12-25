@@ -6,7 +6,11 @@ import { test } from "node:test";
 import type { ChatRequest } from "../src/ai.js";
 import { loadConfig } from "../src/config.js";
 import { MemoryUsageStore } from "../src/db/memoryStore.js";
-import { buildSummaryMessages, MAX_SUMMARY_CORRECTIONS } from "../src/prompts.js";
+import {
+  buildSummaryCheckMessages,
+  buildSummaryMessages,
+  MAX_SUMMARY_CORRECTIONS,
+} from "../src/prompts.js";
 import {
   AUTH,
   devUserId,
@@ -62,7 +66,9 @@ function setup(
   });
   const store = new MemoryUsageStore();
   const clock = makeClock(start);
-  const app = makeApp(ai, env, { store, now: clock.now });
+  const logs: string[] = [];
+  const logger = { write: (line: string) => void logs.push(line) };
+  const app = makeApp(ai, env, { store, now: clock.now, logger });
 
   const summarize = () =>
     app.inject({
@@ -73,7 +79,7 @@ function setup(
     });
   const usageOn = async (day: string) => store.daily.get(`${await devUserId(store)}|${day}`);
 
-  return { ai, store, clock, summarize, usageOn };
+  return { ai, store, clock, logs, summarize, usageOn };
 }
 
 function assertClose(actual: number | undefined, expected: number) {
@@ -309,12 +315,125 @@ test("summary: a failed first call is refunded and not checked", async () => {
   assert.equal((await usageOn("2026-12-07"))?.aiActions, 0);
 });
 
-test("summary check: the reasoning effort is configurable and validated", () => {
-  const effortOf = (value: string) =>
-    loadConfig({ ...TEST_ENV, SUMMARY_CHECK_REASONING_EFFORT: value }).features.summaryCheck.effort;
+/** A claim as the check model writes it; the texts must never reach the logs. */
+function claim(line: number, summaryStatus: string, lectureStatus: string) {
+  return { line, claim: "SECRET_CLAIM", summaryStatus, lectureStatus, evidence: "SECRET_EVIDENCE" };
+}
 
-  assert.equal(effortOf("low"), "low");
-  assert.throws(() => effortOf("huge"), /SUMMARY_CHECK_REASONING_EFFORT/);
+/** The numbers of the one summary_checked log line. */
+function checkedLog(logs: string[]) {
+  const entries = logs.map((line) => JSON.parse(line)).filter((e) => e.msg === "summary_checked");
+  assert.equal(entries.length, 1);
+  const { corrections, claims, unresolved } = entries[0];
+  return { corrections, claims, unresolved };
+}
+
+test("summary check: claims are counted, and unresolved ones have no correction", async () => {
+  const text = "- זו שאלה פתוחה.";
+  const { logs, summarize } = setup(
+    summaryCheckReply(
+      [{ line: 2, text }],
+      [
+        // Wrong, but the line is corrected.
+        claim(2, "known", "open"),
+        // Wrong and not corrected: unresolved.
+        claim(3, "known", "open"),
+        claim(3, "proven", "assumed"),
+        claim(5, "known", "unsupported"),
+        // Nothing to correct.
+        claim(3, "proven", "known"),
+        claim(3, "known", "proven"),
+        claim(3, "open", "unsupported"),
+        claim(3, "assumed", "open"),
+      ],
+    ),
+  );
+
+  assert.equal((await summarize()).json().summary, withLine2(text));
+  assert.deepEqual(checkedLog(logs), { corrections: 1, claims: 8, unresolved: 3 });
+});
+
+test("summary check: an empty list of claims is logged as zero", async () => {
+  const { logs, summarize } = setup(summaryCheckReply([], []));
+
+  assert.equal((await summarize()).json().summary, SUMMARY);
+  assert.deepEqual(checkedLog(logs), { corrections: 0, claims: 0, unresolved: 0 });
+});
+
+for (const [name, claims] of [
+  ["missing", undefined],
+  ["null", null],
+  ["not an array", { line: 2 }],
+  ["a null item", [null]],
+  ["a missing line", [{ summaryStatus: "known", lectureStatus: "open" }]],
+  ["a line past the end", [claim(LINES.length, "known", "open")]],
+  ["an unknown summary status", [claim(2, "unsupported", "open")]],
+  ["an unknown lecture status", [claim(3, "known", "open"), claim(2, "known", "SECRET_STATUS")]],
+] as const) {
+  test(`summary check: unusable claims (${name}) are ignored, corrections apply`, async () => {
+    const { logs, summarize } = setup(summaryCheckReply([{ line: 2, text: "x" }], claims));
+
+    assert.equal((await summarize()).json().summary, withLine2("x"));
+    assert.deepEqual(checkedLog(logs), {
+      corrections: 1,
+      claims: undefined,
+      unresolved: undefined,
+    });
+    assert.doesNotMatch(logs.join(""), /SECRET/);
+  });
+}
+
+test("summary check: claims, evidence and texts are never logged", async () => {
+  const claims = [claim(3, "known", "open")];
+
+  for (const corrections of [
+    [{ line: 2, text: "SECRET_TEXT" }],
+    // An invalid reply, logged as summary_check_failed.
+    [{ line: 99, text: "SECRET_TEXT" }],
+  ]) {
+    const { logs, summarize } = setup(summaryCheckReply(corrections, claims));
+    await summarize();
+
+    const all = logs.join("");
+    assert.match(all, /summary_check/);
+    assert.doesNotMatch(all, /SECRET/);
+    assert.ok(!all.includes(LECTURE) && !all.includes(LINES[2]));
+  }
+});
+
+test("summary and its check: the reasoning effort is configurable and validated", () => {
+  for (const [name, feature] of [
+    ["SUMMARY_REASONING_EFFORT", "summary"],
+    ["SUMMARY_CHECK_REASONING_EFFORT", "summaryCheck"],
+  ] as const) {
+    const settingsOf = (env: Record<string, string>) =>
+      loadConfig({ ...TEST_ENV, ...env }).features[feature];
+
+    assert.deepEqual(settingsOf({}), { effort: "medium", maxCompletionTokens: 8000 });
+    for (const effort of ["none", "low", "medium", "high"]) {
+      assert.equal(settingsOf({ [name]: effort }).effort, effort);
+    }
+    assert.throws(() => settingsOf({ [name]: "huge" }), new RegExp(name));
+  }
+});
+
+test("summary: the first call uses the configured effort", async () => {
+  const { ai, summarize } = setup(
+    summaryCheckReply(),
+    {},
+    { env: { SUMMARY_REASONING_EFFORT: "high" } },
+  );
+
+  await summarize();
+  assert.equal(ai.chatCalls[0].reasoningEffort, "high");
+  assert.equal(ai.chatCalls[0].maxCompletionTokens, 8000);
+});
+
+test("summary check prompt: claims are asked for before corrections", () => {
+  const system = textOf(buildSummaryCheckMessages("AAA", "BBB")[0]);
+
+  assert.ok(system.includes('"claims": ['));
+  assert.ok(system.indexOf('"claims": [') < system.indexOf('"corrections": ['));
 });
 
 test("summary prompt: only the transcript changes, and it comes last", () => {

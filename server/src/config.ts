@@ -334,7 +334,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     },
     features: {
       ask: { effort: "low", maxCompletionTokens: 2000 },
-      summary: { effort: "low", maxCompletionTokens: 6000 },
+      summary: {
+        effort: readChoice(
+          env,
+          "SUMMARY_REASONING_EFFORT",
+          ["none", "low", "medium", "high"] as const,
+          "medium",
+        ),
+        maxCompletionTokens: 8000,
+      },
       summaryCheck: {
         effort: readChoice(
           env,
@@ -342,7 +350,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
           ["none", "low", "medium", "high"] as const,
           "medium",
         ),
-        // Reasoning over a whole summary and transcript, plus the corrected lines.
+        // Reasoning over a whole summary and transcript, plus the list of
+        // claims and the corrected lines.
         maxCompletionTokens: 8000,
       },
       quizTopics: { effort: "none", maxCompletionTokens: 600 },

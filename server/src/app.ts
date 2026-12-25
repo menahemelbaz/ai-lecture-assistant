@@ -29,7 +29,8 @@ export interface BuildAppOptions {
   store: UsageStore;
   /** Google ID-token verification; tests pass one backed by a local key. */
   googleVerifier: GoogleTokenVerifier;
-  logger?: boolean;
+  /** false = no logs; a stream receives the log lines instead of stdout (tests). */
+  logger?: boolean | { write(line: string): void };
   /** Clock for quota days and quiz-set ages; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -45,7 +46,10 @@ export function buildApp({
   const app = Fastify({
     // Request logs carry method, URL and status only: never headers or
     // bodies, so tokens and transcripts stay out of the logs.
-    logger: logger ? { level: "info" } : false,
+    logger: logger && {
+      level: "info",
+      ...(typeof logger === "object" && { stream: logger }),
+    },
     bodyLimit: config.limits.maxJsonBodyBytes,
     // The hosting platform terminates TLS in front of the app. request.ip
     // (the per-IP rate-limit key) is then taken from X-Forwarded-For; see

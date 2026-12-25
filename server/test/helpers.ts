@@ -53,9 +53,12 @@ export function isSummaryCheck(request: ChatRequest): boolean {
   return textOf(request.messages[0]).includes("You check a study sheet");
 }
 
-/** The summary check model's reply; the default finds no errors. */
-export function summaryCheckReply(corrections: { line: number; text: string }[] = []) {
-  return JSON.stringify({ corrections });
+/** The summary check model's reply; by default no errors, and no claims field. */
+export function summaryCheckReply(
+  corrections: { line: number; text: string }[] = [],
+  claims?: unknown,
+) {
+  return JSON.stringify({ claims, corrections });
 }
 
 export interface FakeAi extends AiProviders {
@@ -183,7 +186,11 @@ export function makeTestGoogleVerifier(now?: () => Date): GoogleTokenVerifier {
 export function makeApp(
   ai: FakeAi,
   env: Record<string, string | undefined> = {},
-  options: { store?: MemoryUsageStore; now?: () => Date } = {},
+  options: {
+    store?: MemoryUsageStore;
+    now?: () => Date;
+    logger?: { write(line: string): void };
+  } = {},
 ) {
   const config = loadConfig({ ...TEST_ENV, ...env });
 
@@ -193,7 +200,7 @@ export function makeApp(
     store: options.store ?? new MemoryUsageStore(),
     googleVerifier: makeTestGoogleVerifier(options.now),
     now: options.now,
-    logger: false,
+    logger: options.logger ?? false,
   });
 }
 

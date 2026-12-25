@@ -96,6 +96,19 @@ interface SummaryCorrection {
   text: string;
 }
 
+/**
+ * A relation in the summary, as the check model compared it with the lecture.
+ * Only the fields that are counted for the log; the claim's text is never read.
+ */
+interface SummaryClaim {
+  /** Index of the line in the summary, from 0. */
+  line: number;
+  summaryStatus: string;
+  lectureStatus: string;
+}
+
+const CLAIM_STATUSES = ["known", "proven", "assumed", "open"];
+
 const MALFORMED_QUESTION_MESSAGE = "Question generation returned a malformed question.";
 const REJECTED_QUESTION_MESSAGE = "Could not generate a reliable question. Please try again.";
 
@@ -163,6 +176,39 @@ function readSummaryCorrections(value: unknown, lineCount: number): SummaryCorre
   }
 
   return corrections;
+}
+
+/** null = the claims are missing or malformed. They are only counted for the log. */
+function readSummaryClaims(value: unknown, lineCount: number): SummaryClaim[] | null {
+  const claims = (value as { claims?: unknown } | null)?.claims;
+
+  if (!Array.isArray(claims)) {
+    return null;
+  }
+
+  const allValid = claims.every(
+    (item): item is SummaryClaim =>
+      !!item &&
+      typeof item === "object" &&
+      Number.isInteger(item.line) &&
+      item.line >= 0 &&
+      item.line < lineCount &&
+      CLAIM_STATUSES.includes(item.summaryStatus) &&
+      [...CLAIM_STATUSES, "unsupported"].includes(item.lectureStatus),
+  );
+
+  return allValid ? claims : null;
+}
+
+/** Counts claims that should have led to a correction of their line, but did not. */
+function countUnresolvedClaims(claims: SummaryClaim[], corrections: SummaryCorrection[]): number {
+  const correctedLines = new Set(corrections.map(({ line }) => line));
+  const isEstablished = (status: string) => status === "known" || status === "proven";
+
+  return claims.filter(
+    ({ line, summaryStatus, lectureStatus }) =>
+      isEstablished(summaryStatus) && !isEstablished(lectureStatus) && !correctedLines.has(line),
+  ).length;
 }
 
 /** Replaces or removes the corrected lines; every other line stays exactly as it is. */
@@ -328,7 +374,8 @@ export async function chatFeatureRoutes(
     }
 
     const lines = summary.split("\n");
-    const corrections = readSummaryCorrections(parseJson(outcome.text), lines.length);
+    const check = parseJson(outcome.text);
+    const corrections = readSummaryCorrections(check, lines.length);
 
     if (!corrections) {
       return keepOriginal("invalid_output");
@@ -340,7 +387,19 @@ export async function chatFeatureRoutes(
       return keepOriginal("empty_result");
     }
 
-    request.log.info({ corrections: corrections.length }, "summary_checked");
+    // Numbers only: claims quote the summary and the lecture. Unusable claims
+    // leave their two numbers out of the log and change nothing else.
+    const claims = readSummaryClaims(check, lines.length);
+    request.log.info(
+      {
+        corrections: corrections.length,
+        ...(claims && {
+          claims: claims.length,
+          unresolved: countUnresolvedClaims(claims, corrections),
+        }),
+      },
+      "summary_checked",
+    );
     return corrected;
   }
 
