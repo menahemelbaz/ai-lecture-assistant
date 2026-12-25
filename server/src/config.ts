@@ -89,6 +89,16 @@ export interface ServerConfig {
     minSecondAttemptMs: number;
   };
   /**
+   * Time budget of POST /v1/summary, which makes 1 or 2 model calls (the summary
+   * and its check). The extension aborts after 75 s.
+   */
+  summaryTime: {
+    /** Both model calls together; each call gets only what is left of it. */
+    totalMs: number;
+    /** The check starts only with at least this left. */
+    minCheckMs: number;
+  };
+  /**
    * Requests per window (fixed window per key, in memory; see rateLimit.ts).
    * Normal use is ~2 transcription uploads a minute plus retries and a few
    * feature calls, so the per-user limit leaves wide headroom.
@@ -111,6 +121,8 @@ export interface ServerConfig {
   features: {
     ask: ReasoningSettings;
     summary: ReasoningSettings;
+    /** Checks each generated summary before it is returned. */
+    summaryCheck: ReasoningSettings;
     quizTopics: ReasoningSettings;
     quizQuestion: ReasoningSettings;
     /** Checks each generated quiz question before it is returned. */
@@ -305,6 +317,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       totalMs: 24_000,
       minSecondAttemptMs: 12_000,
     },
+    summaryTime: {
+      totalMs: 65_000,
+      minCheckMs: 10_000,
+    },
     rateLimits: {
       windowMs: 60_000,
       perUser: readInt(env, "RATE_LIMIT_PER_USER_PER_MINUTE", 60),
@@ -319,6 +335,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     features: {
       ask: { effort: "low", maxCompletionTokens: 2000 },
       summary: { effort: "low", maxCompletionTokens: 6000 },
+      summaryCheck: {
+        effort: readChoice(
+          env,
+          "SUMMARY_CHECK_REASONING_EFFORT",
+          ["none", "low", "medium", "high"] as const,
+          "medium",
+        ),
+        // Reasoning over a whole summary and transcript, plus the corrected lines.
+        maxCompletionTokens: 8000,
+      },
       quizTopics: { effort: "none", maxCompletionTokens: 600 },
       quizQuestion: { effort: "low", maxCompletionTokens: 2000 },
       quizCheck: {

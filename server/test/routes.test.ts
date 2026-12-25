@@ -5,10 +5,12 @@ import {
   AUTH,
   devUserId,
   isQuizCheck,
+  isSummaryCheck,
   makeApp,
   makeFakeAi,
   makeWav,
   quizCheckReply,
+  summaryCheckReply,
   TEST_ENV,
   textOf,
 } from "./helpers.js";
@@ -128,7 +130,11 @@ test("unknown fields are rejected (no custom prompts or models)", async () => {
 });
 
 test("summary returns Markdown text", async () => {
-  const app = makeApp(makeFakeAi({ chatText: "# סיכום" }));
+  const app = makeApp(
+    makeFakeAi({
+      chatText: (request) => (isSummaryCheck(request) ? summaryCheckReply() : "# סיכום"),
+    }),
+  );
 
   const res = await app.inject({
     method: "POST",
@@ -359,10 +365,11 @@ test("prompt_cache_key is a hash per user and feature, and can be disabled", asy
     payload: { transcript: LECTURE },
   });
 
-  const [askKey1, askKey2, summaryKey] = ai.chatCalls.map((c) => c.cacheKey);
+  const [askKey1, askKey2, summaryKey, summaryCheckKey] = ai.chatCalls.map((c) => c.cacheKey);
   assert.match(askKey1 ?? "", /^[0-9a-f]{32}$/);
   assert.equal(askKey1, askKey2);
   assert.notEqual(askKey1, summaryKey);
+  assert.notEqual(summaryKey, summaryCheckKey);
   assert.ok(!askKey1?.includes(await devUserId(store)));
 
   const off = makeFakeAi();

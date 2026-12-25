@@ -48,6 +48,16 @@ export function quizCheckReply(correctOptions: number[] = [1], consistentWithLec
   return JSON.stringify({ correctOptions, consistentWithLecture });
 }
 
+/** Whether a chat request is the check of a summary (not its generation). */
+export function isSummaryCheck(request: ChatRequest): boolean {
+  return textOf(request.messages[0]).includes("You check a study sheet");
+}
+
+/** The summary check model's reply; the default finds no errors. */
+export function summaryCheckReply(corrections: { line: number; text: string }[] = []) {
+  return JSON.stringify({ corrections });
+}
+
 export interface FakeAi extends AiProviders {
   chatCalls: ChatRequest[];
   transcribeCalls: Buffer[];
