@@ -138,10 +138,12 @@ consistent with the lecture.
 ### Summary check
 
 `POST /v1/summary` writes a summary, then a second call (feature `summary_check`
-in the logs) compares it with the transcript and returns only the lines that are
-wrong: a contradiction, a reversed relation, swapped names, or a wrong status
-(known / open / assumed / proven). The server replaces or removes those lines and
-leaves all others exactly as they were.
+in the logs) compares it with the transcript. It first lists the relations the
+summary gives a status to (`claims`: the status in the summary, the status in the
+lecture, and a short quote of the lecturer), then the lines that are wrong
+(`corrections`): a contradiction, a reversed relation, swapped names, or a wrong
+status (known / open / assumed / proven). The server replaces or removes those
+lines and leaves all others exactly as they were.
 
 - The check never fails the request. On a provider error, a timeout, too little
   time, an invalid reply or a result with no text, `summary_check_failed` is
@@ -151,8 +153,13 @@ leaves all others exactly as they were.
 - Time: both calls share 65 s, the first gets at most `OPENAI_TIMEOUT_MS`, and the
   check starts only with at least 10 s left (`summaryTime` in `src/config.ts`).
   The extension aborts after 75 s.
-- A completed check is logged as `summary_checked` with only the number of
-  corrections.
+- A completed check is logged as `summary_checked` with numbers only:
+  `corrections`, `claims`, and `unresolved` (claims the summary presents as known
+  or proven, which the check itself found open, assumed or unsupported, on a line
+  it did not correct). The text of claims and quotes is never logged.
+- `claims` only makes the model compare before it corrects; the server just counts
+  them. If they are missing or malformed, the corrections still apply and the log
+  line has no `claims` and `unresolved`.
 - Not charged as an extra AI action; the cost of both calls is recorded.
 
 ### Smoke test against OpenAI
@@ -257,6 +264,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `BOARD_REASONING_EFFORT` | `low` | `reasoning_effort` for `/v1/board` (`none`, `low`, `medium`, `high`). |
 | `BOARD_MAX_COMPLETION_TOKENS` | `2000` | Output-token limit (including reasoning) for `/v1/board`. |
 | `QUIZ_CHECK_REASONING_EFFORT` | `medium` | `reasoning_effort` for the check of each quiz question (`none`, `low`, `medium`, `high`). |
+| `SUMMARY_REASONING_EFFORT` | `medium` | `reasoning_effort` for writing the summary (`none`, `low`, `medium`, `high`). |
 | `SUMMARY_CHECK_REASONING_EFFORT` | `medium` | `reasoning_effort` for the check of each summary (`none`, `low`, `medium`, `high`). |
 | `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
 | `RATE_LIMIT_PER_USER_PER_MINUTE` | `60` | Secured `/v1` requests per signed-in user per minute. |

@@ -725,29 +725,58 @@ proves "PC ⊆ PF if and only if NP ⊆ P". The names sound alike, so either the
 transcript was misheard or the model swapped them, and nothing checked it.
 
 - **Prompt** (`buildSummaryMessages`): a new accuracy section. The transcript may
-  contain misheard names, and the board wins over speech; check the direction and
-  sides of every relation and the status of every claim (known, proven, assumed,
-  open); no contradictions; a part that was announced but not reached is only
-  named as still to come.
+  contain misheard names; check the direction and sides of every relation and the
+  status of every claim (known, proven, assumed, open); no contradictions; a part
+  that was announced but not reached is only named as still to come.
+- **Board text is not proof** (changed Dec 25, 2026; the first version preferred
+  the board over speech). On a real lecture the summary still called "PC ⊆ PF"
+  known: one [Board] reading held the bare formula, although the lecturer called
+  it an open question. Now, in both prompts, the board decides only how names and
+  formulas are written. If speech and board disagree about whether a relation
+  holds or its direction, the rest of the lecture decides, and a formula's status
+  comes from what the lecturer says. The check also looks for the lecturer's
+  support for every statement presented as known. The board-reading prompt
+  (`BOARD_SYSTEM_PROMPT`) must keep question marks and negation strokes, or write
+  [unclear] next to the relation.
+- **Result of 3 real runs with that wording** (Dec 25, 2026): 2 of 3 summaries
+  still listed an open question as known, and the check returned 0 corrections
+  every time. The two wrong summaries used 0 reasoning tokens (effort `low`). More
+  rules were not enough, so the summary now gets effort `medium`, and the check
+  must compare claim by claim before it corrects. The summary prompt also asks to
+  find where the lecturer says in speech that a relation is known, and to judge
+  parallel relations separately.
 - **Check** (`buildSummaryCheckMessages`, feature `summary_check`): a second call
-  gets the transcript and the summary with numbered lines, and returns only the
-  lines to correct (an empty text removes a line). The server applies them; all
-  other lines stay exactly as written.
+  gets the transcript and the summary with numbered lines. It returns first
+  `claims` (at most 20): every relation the summary gives a status to, with its
+  status in the summary, its status in the lecture (or `unsupported`) and a spoken
+  quote of at most 15 words; [Board] text is not evidence. Then `corrections`:
+  only the lines to correct (an empty text removes a line). The server applies
+  the corrections; all other lines stay exactly as written.
+- **Claims are only counted:** `summary_checked` logs the numbers `corrections`,
+  `claims` and `unresolved` (presented as known or proven, but open, assumed or
+  unsupported in the lecture, and the line was not corrected), never their text.
+  Missing or malformed claims are ignored, and the two numbers are left out.
 - **Failed check:** a provider error, a timeout, too little time, an invalid reply
   or a result with no text logs `summary_check_failed` with the cause and returns
   the original summary. One invalid correction discards the whole reply.
 - **Quota:** one AI action for both calls; the cost of both is recorded on the day
   the action was charged to.
-- **Settings:** effort `medium` (`SUMMARY_CHECK_REASONING_EFFORT`), 8000 output
-  tokens, at most 20 corrections (`MAX_SUMMARY_CORRECTIONS` in `prompts.ts`). Both
+- **Settings:** effort `medium` for the summary (`SUMMARY_REASONING_EFFORT`; was a
+  fixed `low` with 6000 output tokens) and for its check
+  (`SUMMARY_CHECK_REASONING_EFFORT`), 8000 output tokens each, at most 20
+  corrections (`MAX_SUMMARY_CORRECTIONS` in `prompts.ts`). Both
   calls share 65 s (the first gets at most `OPENAI_TIMEOUT_MS`, 60 s); the check
   needs at least 10 s left. The extension aborts after 75 s.
 
 **Open:**
 
 - [ ] Real-key run on the synthetic PF / PC transcript and on a real lecture: are
-      errors corrected, and are correct lines left alone?
-- [ ] Response time (one summary took 5.7–7.7 s before the check) and cost.
+      errors corrected, and are correct lines left alone? Repeat the 3 runs on
+      the lecture with the bare [Board] formula now that the check lists claims:
+      is the open question still called known, and is `unresolved` 0?
+- [ ] Response time (one summary took 5.7–7.7 s at effort `low`, before the check)
+      and cost. A slow first call leaves less of the shared 65 s; under 10 s the
+      check is skipped (`summary_check_failed`, cause `no_time_left`).
 - [ ] Whether `medium` effort fits in 8000 output tokens on a long lecture
       (otherwise `summary_check_failed` is logged and the summary is unchecked).
 
