@@ -164,6 +164,8 @@ for (const [name, reply] of [
   ["a missing text", '{"corrections": [{"line": 2}]}'],
   ["a text that is not a string", '{"corrections": [{"line": 2, "text": null}]}'],
   ["a text with a line break", summaryCheckReply([{ line: 2, text: "x\ny" }])],
+  // Outside $ delimiters, JSON reads the single backslash of "\to" as a tab.
+  ["a LaTeX command read as a tab", String.raw`{"corrections":[{"line":2,"text":"PC \to PF"}]}`],
   [
     "a duplicate line",
     summaryCheckReply([

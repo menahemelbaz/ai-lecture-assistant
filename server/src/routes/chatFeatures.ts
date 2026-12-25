@@ -155,7 +155,7 @@ function readSummaryCorrections(value: unknown, lineCount: number): SummaryCorre
       item.line >= 0 &&
       item.line < lineCount &&
       typeof item.text === "string" &&
-      !/[\r\n\u2028\u2029]/.test(item.text),
+      !/[\u0000-\u001f\u2028\u2029]/.test(item.text),
   );
 
   if (!allValid || new Set(corrections.map((item) => item.line)).size !== corrections.length) {
