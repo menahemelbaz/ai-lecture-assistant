@@ -13,6 +13,7 @@ import {
   buildQuizCheckMessages,
   buildQuizQuestionMessages,
   buildQuizTopicsMessages,
+  buildSummaryCheckMessages,
   buildSummaryMessages,
 } from "../src/prompts.js";
 import {
@@ -462,6 +463,7 @@ test("board: summary, ask and quiz prompts explain the [Board mm:ss] lines", () 
 
   for (const prompt of [
     all(buildSummaryMessages(transcript)),
+    all(buildSummaryCheckMessages(transcript, "# סיכום")),
     all(buildAskMessages("q", transcript)),
     all(buildQuizTopicsMessages(transcript)),
     all(buildQuizQuestionMessages("topic", transcript)),
