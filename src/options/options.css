@@ -5,19 +5,19 @@
 }
 
 :root {
-  --brand: #006b42;
+  --brand: #0f4c5c;
   --brand-accent: #78cde6;
-  --page-bg: #f5faf0;
+  --page-bg: #f4f9fa;
   --surface: #ffffff;
-  --surface-soft: #f5faf0;
-  --border: #d5e2d8;
-  --text-primary: #17251e;
-  --text-secondary: #46564d;
-  --text-muted: #5d6e64;
-  --control-border: #63756b;
-  --focus-ring: #006b42;
+  --surface-soft: #f4f9fa;
+  --border: #d2e0e4;
+  --text-primary: #142328;
+  --text-secondary: #43555b;
+  --text-muted: #5a6c73;
+  --control-border: #5f737b;
+  --focus-ring: #0f4c5c;
   --avatar-bg: #e4f4fa;
-  --meter-track: #dce8df;
+  --meter-track: #d9e6ea;
   --error-ink: #b3261e;
   /* Destructive actions use the error red. */
   --danger: var(--error-ink);
@@ -80,7 +80,7 @@ button {
   border: 1px solid var(--border);
   border-top-color: var(--brand-accent);
   border-radius: 20px;
-  box-shadow: 0 8px 28px -4px rgba(0, 25, 15, 0.09);
+  box-shadow: 0 8px 28px -4px rgba(0, 20, 28, 0.09);
 }
 
 /* Heading */
