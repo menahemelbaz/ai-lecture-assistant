@@ -16,6 +16,13 @@ import type { ChatMessage, ImageDetail } from "./ai.js";
 const MATH_FORMATTING_INSTRUCTION = `Formatting of mathematics: wrap EVERY mathematical expression in LaTeX delimiters - use $...$ for inline math and $$...$$ for display math. This includes not only full formulas but also single symbols, variables, exponents, subscripts and function names (for example write $x^2$, $f(x)$, $w_0$, not x^2, f(x), w_0). Never write mathematics as plain text.`;
 
 /**
+ * Keeps words out of the math, for the prompts that write text for the student.
+ * Not for the board prompt, which must transcribe what is written. No
+ * backslashes, because some of these prompts ask for JSON with doubled ones.
+ */
+const INLINE_MATH_INSTRUCTION = `Keep words, especially Hebrew words, outside the math delimiters, and keep each inline formula short. Put connecting words in normal text between formulas, not in a LaTeX text command inside one. For example, write "for every $n > 0$ we have $f(n) > n$", not "$for every n > 0 we have f(n) > n$".`;
+
+/**
  * Board capture adds what was read from the slide or board to the transcript,
  * each as "[Board mm:ss]" (or "[Board h:mm:ss]") followed by the text. Ask,
  * summary and quiz-topic requests may end with one "[On screen now ...]" line
@@ -59,7 +66,9 @@ clearly and educationally, whatever it is.
 Style: clear, focused, educational. Avoid unnecessary padding. Never output
 internal labels or rule names - just write the natural response.
 
-${MATH_FORMATTING_INSTRUCTION}`;
+${MATH_FORMATTING_INSTRUCTION}
+
+${INLINE_MATH_INSTRUCTION}`;
 
   // With a transcript, the assistant answers anything related to the
   // lecture's subject area (even loosely) and politely declines the entirely
@@ -88,7 +97,9 @@ ${BOARD_LINES_INSTRUCTION}
 Style: clear, focused, educational. Avoid unnecessary padding. Never output
 internal labels or rule names - just write the natural response.
 
-${MATH_FORMATTING_INSTRUCTION}`;
+${MATH_FORMATTING_INSTRUCTION}
+
+${INLINE_MATH_INSTRUCTION}`;
 
   if (!hasTranscript) {
     return [
@@ -200,6 +211,7 @@ Create ONE multiple-choice question about the given topic:
   option must not stand out as the longest or most detailed.
 - Explanations must not refer to options by letter or position.
 - ${MATH_FORMATTING_INSTRUCTION}
+- ${INLINE_MATH_INSTRUCTION}
 - The reply is JSON, so write every LaTeX backslash as TWO backslashes, for
   example "$A \\\\nsubseteq B$" and "$\\\\frac{1}{2}$".
 
@@ -375,6 +387,7 @@ Mathematical notation - IMPORTANT for consistency:
   phonetically or leave mathematical variables and complexity classes as plain
   text. For example, write $P$, $NP$, $PC$, $S \\in NP$ inside LaTeX delimiters.
 - Use each symbol consistently throughout the summary.
+- ${INLINE_MATH_INSTRUCTION}
 
 Output only the final study sheet.
 
@@ -468,6 +481,8 @@ How to correct:
 - "line" is the number of the line as given. "text" is the full corrected line,
   without its number and without line breaks. An empty text removes the line: use
   it only when the line cannot be corrected from the lecture.
+- In the text of a corrected line: ${INLINE_MATH_INSTRUCTION} Never correct a line
+  only for this.
 - List each line at most once, and at most ${MAX_SUMMARY_CORRECTIONS} lines. If an error spans
   several lines, correct each of them.
 - The reply is JSON, so write every LaTeX backslash as TWO backslashes, for

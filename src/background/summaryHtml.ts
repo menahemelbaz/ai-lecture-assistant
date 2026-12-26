@@ -215,11 +215,18 @@ export function buildSummaryHtml(summary: string): string {
       .katex-mathml { display: none !important; }
 
       /* Math is inherently left-to-right; isolate it so it is not reordered by
-         the surrounding RTL text flow. */
+         the surrounding RTL text flow. As an inline block, a formula moves to
+         the next line as one unit, and wraps inside itself only when it is
+         wider than the page, which cannot scroll. */
       .katex {
         direction: ltr;
         unicode-bidi: isolate;
+        display: inline-block;
+        max-width: 100%;
       }
+
+      /* Display formulas keep KaTeX's own block layout. */
+      .katex-display > .katex { display: block; }
 
       .katex-display {
         direction: ltr;
