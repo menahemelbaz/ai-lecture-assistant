@@ -22,8 +22,8 @@
   /* Destructive actions use the error red. */
   --danger: var(--error-ink);
   --error-surface: #fdecea;
-  --warning-ink: #004128;
-  --warning-surface: #e4f4fa;
+  --warning-ink: #8a4b00;
+  --warning-surface: #fff4e5;
   --google-ink: #1f1f1f;
   --google-border: #747775;
 
