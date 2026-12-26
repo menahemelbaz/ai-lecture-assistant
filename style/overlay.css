@@ -1,11 +1,11 @@
 /* ==========================================================================
    AI Lecture Assistant — injected UI
-   Palette: brand #004128, decorative accent #78CDE6 (never for text or icons
+   Palette: brand #006b42, decorative accent #78CDE6 (never for text or icons
    on a light background), light background #F5FAF0, ink #17251E.
    ========================================================================== */
 
 .la-panel {
-  --la-gradient: linear-gradient(135deg, #00593a 0%, #004128 100%);
+  --la-gradient: linear-gradient(135deg, #007a4c 0%, #006b42 100%);
   --la-paper: #f5faf0;
   --la-card: #ffffff;
   --la-border: #d5e2d8;
@@ -17,11 +17,11 @@
   --la-marker-soft: #c5e9f4;
   --la-track: #dce8df;
   --la-hover: #eaf2e8;
-  --la-accent: #004128;
-  --la-accent-icon: #004128;
-  --la-accent-text: #004128;
-  --la-primary: #004128;
-  --la-primary-hover: #00593a;
+  --la-accent: #006b42;
+  --la-accent-icon: #006b42;
+  --la-accent-text: #006b42;
+  --la-primary: #006b42;
+  --la-primary-hover: #005735;
   --la-ink: #17251e;
   --la-muted: #4d5e55;
   --la-faint: #6b7d73;
@@ -68,7 +68,7 @@
   border: none;
   border-radius: 50%;
   overflow: hidden;
-  background: #004128;
+  background: #006b42;
   cursor: pointer;
   touch-action: none;
   box-shadow:
@@ -88,7 +88,7 @@
 
 .main-button:hover {
   transform: scale(1.05);
-  background: #006b46;
+  background: #005735;
   box-shadow:
     0 10px 26px rgba(0, 0, 0, 0.34),
     0 3px 8px rgba(0, 0, 0, 0.25);
@@ -180,7 +180,7 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: #004128;
+  background: #006b42;
   color: white;
   cursor: pointer;
   box-shadow:
@@ -194,7 +194,7 @@
 
 /* Provides clear visual feedback for interactive secondary actions. */
 .lecture-action-button:hover {
-  background: #006b46;
+  background: #005735;
   transform: scale(1.1);
   box-shadow:
     0 8px 20px rgba(0, 0, 0, 0.32),
@@ -313,7 +313,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #004128;
+  background: #006b42;
   color: #ffffff;
   cursor: grab;
   touch-action: none;
@@ -322,6 +322,21 @@
 
 .la-panel.is-dragging .la-panel-header {
   cursor: grabbing;
+}
+
+/* The negative inline margin offsets the transparent space inside logo.png.
+   The bottom margin centers the drawing above the header's 3px blue line. */
+.la-panel-logo {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin-inline: -7px;
+  margin-bottom: 1px;
+  object-fit: contain;
+  filter: brightness(0) invert(1);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .la-panel-title {
@@ -626,24 +641,6 @@
   align-items: center;
   gap: 10px;
   text-align: center;
-}
-
-.la-welcome-logo {
-  width: 64px;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 20px;
-  background: var(--la-primary);
-  border: 1px solid var(--la-primary);
-}
-
-.la-welcome-logo img {
-  width: 38px;
-  height: 38px;
-  object-fit: contain;
-  filter: brightness(0) invert(1);
 }
 
 .la-panel .la-welcome-title,
@@ -1369,8 +1366,8 @@
 /* Notices are information, not errors. */
 #lecture-capture-error[data-kind="notice"] .lecture-error-icon {
   background: #e4f4fa;
-  color: #004128;
-  border-color: #004128;
+  color: #006b42;
+  border-color: #006b42;
 }
 
 .lecture-error-body {
@@ -1392,7 +1389,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: #004128;
+  color: #006b42;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -1401,7 +1398,7 @@
 }
 
 .lecture-error-action:hover {
-  color: #006b46;
+  color: #005735;
 }
 
 .lecture-error-close {

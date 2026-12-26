@@ -5,7 +5,7 @@
 }
 
 :root {
-  --brand: #004128;
+  --brand: #006b42;
   --brand-accent: #78cde6;
   --page-bg: #f5faf0;
   --surface: #ffffff;
@@ -15,7 +15,7 @@
   --text-secondary: #46564d;
   --text-muted: #5d6e64;
   --control-border: #63756b;
-  --focus-ring: #004128;
+  --focus-ring: #006b42;
   --avatar-bg: #e4f4fa;
   --meter-track: #dce8df;
   --error-ink: #b3261e;

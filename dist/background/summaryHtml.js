@@ -133,14 +133,14 @@ export function buildSummaryHtml(summary) {
         font-weight: 600;
         line-height: 1.3;
         letter-spacing: 0.8px;
-        color: #004128;
+        color: #006b42;
         margin-bottom: 10px;
       }
 
       .rule {
         height: 3px;
         width: 100%;
-        background: linear-gradient(90deg, #004128 0%, #78cde6 100%);
+        background: linear-gradient(90deg, #006b42 0%, #78cde6 100%);
         border-radius: 2px;
         margin-bottom: 28px;
       }
@@ -159,7 +159,7 @@ export function buildSummaryHtml(summary) {
         line-height: 1.4;
         margin: 30px 0 12px;
         padding-inline-start: 12px;
-        border-inline-start: 4px solid #004128;
+        border-inline-start: 4px solid #006b42;
         color: #1a1a1a;
       }
 
@@ -182,8 +182,8 @@ export function buildSummaryHtml(summary) {
         padding-inline-start: 4px;
       }
 
-      ul li::marker { color: #004128; }
-      ol li::marker { color: #004128; font-weight: 700; }
+      ul li::marker { color: #006b42; }
+      ol li::marker { color: #006b42; font-weight: 700; }
 
       strong { font-weight: 700; color: #111; }
 
