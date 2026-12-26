@@ -24,7 +24,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Start or stop lecture capture",
+    "default_title": "התחלה או עצירה של קליטת ההרצאה",
     "default_icon": {
       "16": "images/icon16.png",
       "32": "images/icon32.png",
@@ -43,6 +43,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "dist/textDirection.js",
         "dist/content/icons.js",
         "dist/content/buttons.js",
         "dist/content/controller.js",

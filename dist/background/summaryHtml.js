@@ -1,3 +1,4 @@
+import "../textDirection.js";
 /**
  * escapeHtml is ported verbatim from the former server/utils/escapeHtml.js,
  * including the &#039; form for single quotes.
@@ -77,12 +78,13 @@ function renderMarkdown(markdown) {
 }
 /**
  * Builds the printable summary document as a clean, academic-styled page with
- * subtle brand accents matching the extension. RTL throughout.
+ * subtle brand accents matching the extension. The page is RTL; the summary's
+ * direction is decided once from its whole text, for the panel and for print.
  */
 export function buildSummaryHtml(summary) {
     const body = renderMarkdown(summary);
     return `<!DOCTYPE html>
-<html>
+<html lang="he" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <title>AI Lecture Assistant</title>
@@ -140,7 +142,7 @@ export function buildSummaryHtml(summary) {
       .rule {
         height: 3px;
         width: 100%;
-        background: linear-gradient(90deg, #006b42 0%, #78cde6 100%);
+        background: linear-gradient(270deg, #006b42 0%, #78cde6 100%);
         border-radius: 2px;
         margin-bottom: 28px;
       }
@@ -218,7 +220,7 @@ export function buildSummaryHtml(summary) {
             <div class="doc">
               <div class="eyebrow">AI Lecture Assistant</div>
               <div class="rule"></div>
-              <main class="summary-content" dir="auto">
+              <main class="summary-content" dir="${getTextDirection(summary)}">
                 ${body}
               </main>
             </div>

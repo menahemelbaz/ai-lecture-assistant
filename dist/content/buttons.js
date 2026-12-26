@@ -162,12 +162,12 @@ window.Buttons = {
         const mainButton = document.createElement("button");
         mainButton.type = "button";
         mainButton.className = "main-button";
-        mainButton.title = "AI Lecture Assistant";
+        mainButton.title = "עוזר ההרצאות";
         mainButton.setAttribute("aria-controls", "secondary-buttons");
         mainButton.setAttribute("aria-expanded", "false");
         const mainLogo = document.createElement("img");
         mainLogo.src = chrome.runtime.getURL("images/logo.png");
-        mainLogo.alt = "AI Lecture Assistant";
+        mainLogo.alt = "עוזר ההרצאות";
         mainLogo.className = "main-button-logo";
         mainLogo.draggable = false;
         mainButton.appendChild(mainLogo);
@@ -179,9 +179,9 @@ window.Buttons = {
         const container = document.createElement("div");
         container.id = "secondary-buttons";
         container.setAttribute("aria-hidden", "true");
-        const summaryButton = Buttons.createButton("fa-solid fa-file-lines", "3x", "lecture-action-button", "summary", "Summarize Lecture");
-        const askButton = Buttons.createButton("fa-solid fa-comment", "3x", "lecture-action-button", "questions", "Ask about the lecture");
-        const quizButton = Buttons.createButton("fa-solid fa-list-check", "3x", "lecture-action-button", "quiz", "Practice Lecture Topics");
+        const summaryButton = Buttons.createButton("fa-solid fa-file-lines", "3x", "lecture-action-button", "summary", "סיכום ההרצאה");
+        const askButton = Buttons.createButton("fa-solid fa-comment", "3x", "lecture-action-button", "questions", "שאלות על ההרצאה");
+        const quizButton = Buttons.createButton("fa-solid fa-list-check", "3x", "lecture-action-button", "quiz", "תרגול נושאי ההרצאה");
         container.appendChild(summaryButton);
         container.appendChild(askButton);
         container.appendChild(quizButton);

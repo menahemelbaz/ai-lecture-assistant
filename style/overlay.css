@@ -231,10 +231,10 @@
   font-weight: 400;
   line-height: 1.5;
   letter-spacing: normal;
-  /* The UI is English: don't inherit RTL from Hebrew host pages. Text from
-     the user or the model sets its own direction with dir="auto". */
-  direction: ltr;
-  /* "start" lets every element with dir="auto" align to its own language. */
+  /* The UI is Hebrew: don't inherit LTR from English host pages. Text from
+     the user or the model gets its own dir (getTextDirection). */
+  direction: rtl;
+  /* "start" lets every element with its own dir align to its language. */
   text-align: start;
   text-transform: none;
   box-shadow:
@@ -283,6 +283,11 @@
   flex-shrink: 0;
 }
 
+/* Icons that point along the reading direction (chevron, arrow, send, list). */
+.la-panel .la-icon-directional {
+  transform: scaleX(-1);
+}
+
 .la-icon-wrap {
   display: inline-flex;
   align-items: center;
@@ -309,7 +314,8 @@
 .la-panel-header {
   flex-shrink: 0;
   height: 60px;
-  padding: 0 10px 0 20px;
+  padding-block: 0;
+  padding-inline: 14px 10px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -715,14 +721,13 @@
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
-  unicode-bidi: plaintext;
 }
 
 .lecture-chat-message.user {
   align-self: flex-end;
   max-width: 82%;
   padding: 10px 14px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 16px 16px 16px 4px;
   background: var(--la-tint);
   border: 1px solid var(--la-tint-border);
   white-space: pre-wrap;
@@ -766,7 +771,6 @@
 
 .la-answer-content {
   white-space: pre-line;
-  unicode-bidi: plaintext;
 }
 
 .lecture-chat-message.is-error {
@@ -779,7 +783,8 @@
 }
 
 /* Math always reads left-to-right, even inside Hebrew text. */
-.la-panel .katex {
+.la-panel .katex,
+.la-panel .katex-display {
   direction: ltr;
   unicode-bidi: isolate;
 }
@@ -833,7 +838,8 @@
 
 .la-chat-input-row {
   height: 48px;
-  padding: 0 6px 0 14px;
+  padding-block: 0;
+  padding-inline: 14px 6px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -866,6 +872,11 @@
 .la-panel #lecture-chat-input::placeholder {
   color: #5d6e64;
   opacity: 1;
+}
+
+/* dir="auto" treats an empty input as LTR; the placeholder is Hebrew. */
+.la-panel #lecture-chat-input:placeholder-shown {
+  direction: rtl;
 }
 
 .la-send-button {
@@ -993,7 +1004,6 @@
   font-weight: 600;
   line-height: 1.45;
   color: var(--la-ink);
-  unicode-bidi: plaintext;
 }
 
 .la-options {
@@ -1005,7 +1015,8 @@
 .lecture-quiz-option {
   width: 100%;
   min-height: 46px;
-  padding: 8px 12px 8px 10px;
+  padding-block: 8px;
+  padding-inline: 10px 12px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1043,7 +1054,6 @@
 .la-option-text {
   flex: 1;
   min-width: 0;
-  unicode-bidi: plaintext;
 }
 
 .lecture-quiz-option.answered {
@@ -1119,10 +1129,6 @@
   color: var(--la-red-text);
 }
 
-.la-feedback-text {
-  unicode-bidi: plaintext;
-}
-
 .la-feedback-correct {
   padding-top: 6px;
   border-top: 1px solid var(--la-border);
@@ -1167,6 +1173,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* "3/5" is two elements that must not swap sides in the RTL panel. */
+  direction: ltr;
   font-family: var(--la-font-display);
 }
 
@@ -1222,7 +1230,6 @@
 .la-result-text {
   flex: 1;
   min-width: 0;
-  unicode-bidi: plaintext;
 }
 
 /* ===== Summary ===== */
@@ -1248,7 +1255,6 @@
   box-shadow: 0 2px 8px rgba(0, 40, 25, 0.06);
   font-size: 14px;
   line-height: 1.65;
-  unicode-bidi: plaintext;
 }
 
 .la-summary-content h1,
@@ -1326,12 +1332,15 @@
   right: 24px;
   z-index: 2147483647;
   max-width: 300px;
-  padding: 14px 14px 14px 16px;
+  padding-block: 14px;
+  padding-inline: 16px 14px;
   display: flex;
   align-items: center;
   gap: 12px;
   background: #ffffff;
   color: #17251e;
+  direction: rtl;
+  text-align: start;
   font-family:
     "Heebo",
     -apple-system,

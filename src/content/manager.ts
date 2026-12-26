@@ -8,11 +8,10 @@ const PAUSE_CONFIRMATION = 1000;
 const NEW_VIDEO_WINDOW = 10000;
 
 const DIFFERENT_LECTURE_NOTICE =
-  "Transcription is paused because this video is a different lecture. " +
-  "It continues when you return to the original lecture.";
+  "התמלול מושהה כי הסרטון הזה הוא הרצאה אחרת. הוא יימשך עם החזרה להרצאה המקורית.";
 
 /** Shown when the recorded video plays muted, or when capture hears no sound. */
-const SILENCE_NOTICE = "No sound detected. Is the video muted in the player?";
+const SILENCE_NOTICE = "לא זוהה קול. האם הסרטון מושתק בנגן?";
 
 let lastClickTime = 0;
 
@@ -199,10 +198,9 @@ function requestRecordingStart(
         setWaitingForRecordedLecture(true);
 
         const confirmed = window.confirm(
-          "A new lecture was detected. Transcription is paused.\n\n" +
-            "Starting a new session will permanently delete " +
-            "the current transcript.\n\n" +
-            "Do you want to continue?",
+          "זוהתה הרצאה חדשה. התמלול מושהה.\n\n" +
+            "התחלה חדשה תמחק לצמיתות את התמלול הנוכחי.\n\n" +
+            "להמשיך?",
         );
 
         if (confirmed) {
@@ -262,7 +260,7 @@ chrome.runtime.onMessage.addListener(
     if (message.type === "CAPTURE_ARMED") {
       // Avoid activating the extension UI when the page has no video.
       if (!ContentUI.hasVideo()) {
-        window.alert("No video was detected on this page.");
+        window.alert("לא נמצא סרטון בעמוד הזה.");
 
         sendResponse({
           ok: false,

@@ -7,7 +7,11 @@ import { ServerAuth } from "./background/serverAuth.js";
 import { TabCaptureController } from "./background/tabCaptureController.js";
 import { CaptureStore } from "./background/captureStore.js";
 import { CaptureErrorState } from "./background/captureErrorState.js";
-import { describeCaptureFailure, SIGN_IN_MESSAGE } from "./background/errorMessages.js";
+import {
+  describeCaptureFailure,
+  SIGN_IN_MESSAGE,
+  UNEXPECTED_ERROR_MESSAGE,
+} from "./background/errorMessages.js";
 import { runLongTask } from "./background/longTask.js";
 import {
   BOARD_CAPTURE_STORAGE_KEY,
@@ -374,9 +378,23 @@ type AiFeatureResponse = {
   error?: string;
 };
 
+const NO_SESSION_MESSAGE = "אין הרצאה פעילה בלשונית הזו.";
+
+/** Requests whose error text is shown to the user (panels and options page). */
+const USER_FACING_REQUESTS = [
+  "ASK_LECTURE",
+  "QUIZ_TOPICS",
+  "QUIZ_QUESTION",
+  "GENERATE_SUMMARY",
+  "AUTH_SIGN_IN",
+  "AUTH_SIGN_OUT",
+  "AUTH_STATUS",
+  "AUTH_DELETE_ACCOUNT",
+];
+
 const LECTURE_CHANGED_RESPONSE: AiFeatureResponse = {
   ok: false,
-  error: "The lecture changed while this was being prepared. Please try again.",
+  error: "ההרצאה התחלפה בזמן ההכנה. אפשר לנסות שוב.",
 };
 
 /**
@@ -683,7 +701,7 @@ chrome.runtime.onMessage.addListener(
         if (!question) {
           return {
             ok: false,
-            error: "No valid question was received.",
+            error: "לא התקבלה שאלה תקינה.",
           };
         }
 
@@ -750,7 +768,7 @@ chrome.runtime.onMessage.addListener(
           sender.tab?.id,
           async (transcript): Promise<QuizTopicsResponse> =>
             transcript === null
-              ? { ok: false, error: "No active session for this tab" }
+              ? { ok: false, error: NO_SESSION_MESSAGE }
               : await QuizClient.fetchTopics(transcript),
         );
       }
@@ -762,7 +780,7 @@ chrome.runtime.onMessage.addListener(
         if (transcript === null) {
           return {
             ok: false,
-            error: "No active session for this tab",
+            error: NO_SESSION_MESSAGE,
           };
         }
 
@@ -772,7 +790,7 @@ chrome.runtime.onMessage.addListener(
           return {
             ok: false,
             errorKind: "quiz_set_invalid",
-            error: "This quiz is no longer available. Start a new quiz.",
+            error: "התרגול הזה כבר לא זמין. אפשר להתחיל תרגול חדש.",
           };
         }
 
@@ -781,7 +799,7 @@ chrome.runtime.onMessage.addListener(
         if (!topic) {
           return {
             ok: false,
-            error: "No topic provided",
+            error: "לא נבחר נושא.",
           };
         }
 
@@ -805,15 +823,14 @@ chrome.runtime.onMessage.addListener(
             if (transcript === null) {
               return {
                 ok: false,
-                error: "No active transcript session for this tab",
+                error: NO_SESSION_MESSAGE,
               };
             }
 
             if (!transcript) {
               return {
                 ok: false,
-                error:
-                  "No transcript is available for summarization. Please start recording first.",
+                error: "עדיין אין תמלול לסיכום. אפשר להפעיל את הסרטון ואז לנסות שוב.",
               };
             }
 
@@ -829,7 +846,13 @@ chrome.runtime.onMessage.addListener(
     })()
       .then(sendResponse)
       .catch((err: unknown) => {
-        const errorMessage = err instanceof Error ? err.message : "Unexpected background error";
+        console.error("Failed to handle a message:", err);
+
+        const errorMessage = USER_FACING_REQUESTS.includes(msg?.type ?? "")
+          ? UNEXPECTED_ERROR_MESSAGE
+          : err instanceof Error
+            ? err.message
+            : "Unexpected background error";
 
         sendResponse({
           ok: false,

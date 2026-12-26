@@ -57,12 +57,12 @@ function renderUsage() {
     if (!usage) {
         return;
     }
-    setText("usage-audio", `${formatMinutes(usage.audio.usedSeconds)} / ${formatMinutes(usage.audio.limitSeconds)} min`);
+    setText("usage-audio", `${formatMinutes(usage.audio.usedSeconds)} / ${formatMinutes(usage.audio.limitSeconds)}`);
     setMeter("usage-audio-bar", usage.audio.usedSeconds, usage.audio.limitSeconds);
     setText("usage-actions", `${usage.aiActions.used} / ${usage.aiActions.limit}`);
     setMeter("usage-actions-bar", usage.aiActions.used, usage.aiActions.limit);
     const resetAt = formatResetTime(usage.resetsAt);
-    setText("usage-reset", resetAt ? `Resets ${resetAt} (midnight Israel time).` : "");
+    setText("usage-reset", resetAt ? `המכסה תתחדש ${resetAt} (חצות לפי שעון ישראל).` : "");
 }
 /** The most important notice for a signed-in user, or null when all is well. */
 function accountNotice() {
@@ -72,7 +72,7 @@ function accountNotice() {
     const usage = accountUsage;
     if (usage?.freeTierPaused) {
         return {
-            text: `The free service has reached its limit for this month. It will be available again ${formatResetTime(usage.freeTierResetsAt) ?? "next month"}.`,
+            text: `השירות החינמי הגיע למגבלה החודשית. הוא יהיה זמין שוב ${formatResetTime(usage.freeTierResetsAt) ?? "בחודש הבא"}.`,
             isWarning: false,
         };
     }
@@ -81,20 +81,20 @@ function accountNotice() {
         const actionsFull = isAtLimit(usage.aiActions.used, usage.aiActions.limit);
         if (audioFull && actionsFull) {
             return {
-                text: "Today's transcription and AI action limits are reached.",
+                text: "דקות התמלול ופעולות ה-AI להיום נוצלו.",
                 isWarning: true,
             };
         }
         if (audioFull) {
-            return { text: "Daily transcription limit reached.", isWarning: true };
+            return { text: "דקות התמלול להיום נוצלו.", isWarning: true };
         }
         if (actionsFull) {
-            return { text: "Daily AI action limit reached.", isWarning: true };
+            return { text: "פעולות ה-AI להיום נוצלו.", isWarning: true };
         }
     }
     if (hasConsent === false) {
         return {
-            text: "Lecture capture is off until you accept the privacy terms below.",
+            text: "קליטת ההרצאות כבויה עד לאישור תנאי הפרטיות שכאן למטה.",
             isWarning: true,
         };
     }
@@ -138,7 +138,7 @@ function render() {
     }
     const title = byId("account-title");
     if (title) {
-        title.textContent = isSignedIn ? "Your account" : "Sign in to AI Lecture Assistant";
+        title.textContent = isSignedIn ? "החשבון שלך" : "התחברות ל-AI Lecture Assistant";
         title.hidden = false;
     }
     const signedOutView = byId("account-signed-out");
@@ -157,7 +157,7 @@ function render() {
         signInButton.disabled = signingIn || hasConsent !== true;
         const label = signInButton.querySelector("span");
         if (label) {
-            label.textContent = signingIn ? "Signing in…" : "Sign in with Google";
+            label.textContent = signingIn ? "מתבצעת התחברות…" : "התחברות עם Google";
         }
     }
     const message = byId("sign-in-message");
@@ -171,7 +171,7 @@ function render() {
     const signOutButton = byId("sign-out-button");
     if (signOutButton) {
         signOutButton.disabled = signingOut || deletingAccount;
-        signOutButton.textContent = signingOut ? "Signing out…" : "Sign out";
+        signOutButton.textContent = signingOut ? "מתבצעת התנתקות…" : "התנתקות";
     }
     renderUsage();
     renderNotice();
@@ -202,7 +202,7 @@ function renderDeleteAccount() {
     const confirmButton = byId("delete-confirm-button");
     if (confirmButton) {
         confirmButton.disabled = deletingAccount;
-        confirmButton.textContent = deletingAccount ? "Deleting…" : "Delete";
+        confirmButton.textContent = deletingAccount ? "החשבון נמחק…" : "מחיקה";
     }
     const cancelButton = byId("delete-cancel-button");
     if (cancelButton) {
@@ -220,7 +220,7 @@ async function loadConsent(checkbox) {
     }
     catch (err) {
         console.error("Error loading privacy consent:", err);
-        setText("privacy-status", "Error loading the privacy setting.");
+        setText("privacy-status", "שגיאה בטעינת אישור הפרטיות.");
     }
     render();
 }
@@ -239,7 +239,7 @@ async function saveConsent(checkbox) {
     catch (err) {
         console.error("Error updating privacy consent:", err);
         checkbox.checked = !accepted;
-        setText("privacy-status", "Error updating privacy consent.");
+        setText("privacy-status", "שגיאה בעדכון אישור הפרטיות.");
     }
     render();
 }
@@ -254,7 +254,7 @@ async function loadBoardCapture() {
     }
     catch (err) {
         console.error("Error loading the board setting:", err);
-        setText("board-capture-status", "Error loading this setting.");
+        setText("board-capture-status", "שגיאה בטעינת ההגדרה.");
     }
     render();
 }
@@ -269,7 +269,7 @@ async function saveBoardCapture(toggle) {
     }
     catch (err) {
         console.error("Error updating the board setting:", err);
-        setText("board-capture-status", "Error updating this setting.");
+        setText("board-capture-status", "שגיאה בעדכון ההגדרה.");
     }
     finally {
         savingBoardCapture = false;
@@ -283,10 +283,8 @@ function sendAuthMessage(type) {
     return new Promise((resolve) => {
         chrome.runtime.sendMessage({ type }, (response) => {
             if (chrome.runtime.lastError || !response) {
-                resolve({
-                    ok: false,
-                    error: chrome.runtime.lastError?.message ?? "No response from the extension.",
-                });
+                console.error("No response to an account request:", chrome.runtime.lastError?.message);
+                resolve({ ok: false, error: "לא התקבלה תשובה מהתוסף. אפשר לנסות שוב." });
                 return;
             }
             resolve(response);
@@ -307,7 +305,7 @@ async function refreshAccount() {
     const response = await sendAuthMessage("AUTH_STATUS");
     if (!response.ok) {
         signInMessage = {
-            text: response.error ?? "Could not load the account status.",
+            text: response.error ?? "לא ניתן לטעון את מצב החשבון.",
             isError: true,
         };
     }
@@ -327,7 +325,7 @@ async function signIn() {
             // A closed Google window is not an error worth a red message.
             const cancelled = response.errorKind === "cancelled";
             signInMessage = {
-                text: cancelled ? "Sign-in was cancelled." : (response.error ?? "Sign-in failed."),
+                text: cancelled ? "ההתחברות בוטלה." : (response.error ?? "ההתחברות נכשלה."),
                 isError: !cancelled,
             };
             return;
@@ -350,7 +348,7 @@ async function signOut() {
     try {
         const response = await sendAuthMessage("AUTH_SIGN_OUT");
         if (!response.ok) {
-            signOutError = response.error ?? "Sign-out failed.";
+            signOutError = response.error ?? "ההתנתקות נכשלה.";
             return;
         }
         signInMessage = null;
@@ -390,13 +388,13 @@ async function deleteAccount() {
     try {
         const response = await sendAuthMessage("AUTH_DELETE_ACCOUNT");
         if (!response.ok) {
-            deleteError = response.error ?? "Your account was not deleted. Please try again.";
+            deleteError = response.error ?? "החשבון לא נמחק. אפשר לנסות שוב.";
             return;
         }
         confirmingDelete = false;
         signOutError = null;
         signInMessage = {
-            text: "Your account was deleted.",
+            text: "החשבון נמחק.",
             isError: false,
         };
         applyAccount({ ok: true, signedIn: false });

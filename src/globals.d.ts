@@ -105,3 +105,6 @@ declare var Controller: Window["Controller"];
 declare var Manager: Window["Manager"];
 declare var ContentUI: Window["ContentUI"];
 declare var BoardState: Window["BoardState"];
+
+/** Defined in src/textDirection.ts, for the content scripts and the background. */
+declare var getTextDirection: (text: string) => "ltr" | "rtl";

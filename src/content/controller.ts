@@ -11,9 +11,9 @@ const QUIZ_SET_SIZE = 5;
 
 /** Starter questions shown on the empty chat screen. */
 const CHAT_SUGGESTIONS: { icon: string; text: string }[] = [
-  { icon: "list", text: "Summarize what's been said so far" },
-  { icon: "bulb", text: "Explain the last concept" },
-  { icon: "star", text: "Give me an example" },
+  { icon: "list", text: "אפשר סיכום של מה שנאמר עד עכשיו?" },
+  { icon: "bulb", text: "אפשר הסבר על המושג האחרון?" },
+  { icon: "star", text: "אפשר לתת דוגמה?" },
 ];
 
 /** State of the practice set currently shown in the quiz panel. */
@@ -187,7 +187,7 @@ function setupPanelDrag(panel: HTMLDivElement): void {
   header.addEventListener("pointercancel", finishDrag);
 }
 
-/** Builds the shared panel shell: gradient header, scrollable body, footer. */
+/** Builds the shared panel shell: header with the logo, scrollable body, footer. */
 function createSidePanel(
   id: string,
   title: string,
@@ -195,6 +195,7 @@ function createSidePanel(
   const panel = document.createElement("div");
   panel.id = id;
   panel.className = "la-panel";
+  panel.lang = "he";
   panel.setAttribute("role", "dialog");
 
   // Shown in the browser's top layer so page elements can never cover it.
@@ -210,7 +211,7 @@ function createSidePanel(
         <span class="la-status-dot"></span>
         <span class="la-status-text"></span>
       </div>
-      <button type="button" class="la-icon-button la-panel-close" aria-label="Close" title="Close">
+      <button type="button" class="la-icon-button la-panel-close" aria-label="סגירה" title="סגירה">
         ${Icons.svg("close", 18)}
       </button>
     </div>
@@ -304,7 +305,7 @@ function openPanel(panel: HTMLDivElement, afterOpen?: () => void): void {
 
 function updateStatusElements(): void {
   const transcribing = lecturePlaying && !captureHeld;
-  const label = transcribing ? "Transcribing" : "Paused";
+  const label = transcribing ? "מתמלל" : "מושהה";
 
   document.querySelectorAll<HTMLElement>(".la-panel .la-status").forEach((status) => {
     status.classList.toggle("is-paused", !transcribing);
@@ -371,11 +372,11 @@ interface StatusAction {
 }
 
 function retryAction(onClick: () => void): StatusAction {
-  return { label: "Try again", icon: "retry", onClick };
+  return { label: "ניסיון נוסף", icon: "retry", onClick };
 }
 
 const SIGN_IN_ACTION: StatusAction = {
-  label: "Sign in with Google",
+  label: "התחברות עם Google",
   onClick: () => ContentUI.openOptionsPage(),
 };
 
@@ -396,7 +397,7 @@ function actionsForError(
     case "quiz_set_invalid":
       return [
         {
-          label: "Start a new quiz",
+          label: "תרגול חדש",
           icon: "quiz",
           onClick: () => Controller.loadQuizTopics(),
         },
@@ -433,9 +434,7 @@ function renderStatus(
     box.appendChild(iconElement(kind === "error" ? "alert" : "bulb", 22, "la-state-icon"));
   }
 
-  const text = el("p", "la-state-text", message);
-  text.dir = "auto";
-  box.appendChild(text);
+  box.appendChild(el("p", "la-state-text", message));
 
   for (const action of actions) {
     box.appendChild(makeActionButton(action));
@@ -453,20 +452,20 @@ function renderChatWelcome(container: HTMLElement): void {
 
   const hero = el("div", "la-welcome-hero");
 
-  const heading = el("h2", "la-welcome-title", "Hi! Let's ");
-  heading.appendChild(el("span", "la-marker", "learn together"));
+  const heading = el("h2", "la-welcome-title", "היי! בואו ");
+  heading.appendChild(el("span", "la-marker", "נלמד יחד"));
 
   const description = el(
     "p",
     "la-welcome-text",
-    "I'm following the lecture in real time. Ask me for a summary, an explanation or an example of anything that was said.",
+    "ההרצאה מתומללת בזמן אמת. אפשר לבקש סיכום, הסבר או דוגמה לכל דבר שנאמר בה.",
   );
 
   hero.appendChild(heading);
   hero.appendChild(description);
 
   const suggestions = el("div", "la-suggestions");
-  suggestions.appendChild(el("div", "la-section-label", "Try asking"));
+  suggestions.appendChild(el("div", "la-section-label", "אפשר לשאול"));
 
   for (const suggestion of CHAT_SUGGESTIONS) {
     const button = el("button", "la-suggestion");
@@ -523,7 +522,7 @@ function fillAssistantMessage(
   Controller.renderMathInto(content, text);
 
   const actions = el("div", "la-answer-actions");
-  const copyButton = makeButton("la-ghost-button", "Copy", {
+  const copyButton = makeButton("la-ghost-button", "העתקה", {
     name: "copy",
     position: "start",
   });
@@ -535,9 +534,9 @@ function fillAssistantMessage(
       ?.writeText(text)
       .then(() => {
         if (label) {
-          label.textContent = "Copied";
+          label.textContent = "הועתק";
           window.setTimeout(() => {
-            label.textContent = "Copy";
+            label.textContent = "העתקה";
           }, 1500);
         }
       })
@@ -580,11 +579,11 @@ function requestQuizQuestion(session: QuizSessionState): Promise<QuizQuestionRes
       },
       (response: QuizQuestionResponse) => {
         if (chrome.runtime.lastError) {
-          resolve({ ok: false, error: "Connection error. Please try again." });
+          resolve({ ok: false, error: "שגיאת חיבור. אפשר לנסות שוב." });
           return;
         }
 
-        resolve(response || { ok: false, error: "No response was received." });
+        resolve(response || { ok: false, error: "לא התקבלה תשובה." });
       },
     );
   });
@@ -625,9 +624,7 @@ function requestQuizTopics(
 
       onResponse(
         body,
-        failed || !response
-          ? { ok: false, error: "Connection error. Please try again." }
-          : response,
+        failed || !response ? { ok: false, error: "שגיאת חיבור. אפשר לנסות שוב." } : response,
       );
     },
   );
@@ -644,7 +641,7 @@ function renderQuizStartProblem(
     renderStatus(
       body,
       "error",
-      response.error || "Error loading topics.",
+      response.error || "שגיאה בטעינת הנושאים.",
       ...actionsForError(response.errorKind, retry),
     );
     return true;
@@ -655,7 +652,7 @@ function renderQuizStartProblem(
     renderStatus(
       body,
       "info",
-      "There is not enough lecture content to practice yet. Keep watching and try again soon.",
+      "עדיין אין מספיק תוכן מההרצאה לתרגול. אפשר להמשיך לצפות ולנסות שוב בקרוב.",
       retryAction(retry),
     );
     return true;
@@ -688,7 +685,7 @@ function buildScoreRing(correct: number, total: number): HTMLDivElement {
 
   const ring = el("div", "la-score-ring");
   ring.setAttribute("role", "img");
-  ring.setAttribute("aria-label", `Score ${correct} out of ${total}`);
+  ring.setAttribute("aria-label", `ציון: ${correct} מתוך ${total}`);
   ring.innerHTML = `
     <svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">
       <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#DCE8DF" stroke-width="12"></circle>
@@ -732,7 +729,7 @@ function previousSummaryAction(): StatusAction | undefined {
 
   return summary
     ? {
-        label: "Show previous summary",
+        label: "הצגת הסיכום הקודם",
         icon: "summary",
         onClick: () => Controller.renderSummary(summary.html, summary.generatedAt),
       }
@@ -815,7 +812,7 @@ window.Controller = {
       return existingPanel;
     }
 
-    const { panel, body, footer } = createSidePanel("lecture-chat-panel", "Lecture Chat");
+    const { panel, body, footer } = createSidePanel("lecture-chat-panel", "צ'אט על ההרצאה");
 
     const messages = el("div", "la-chat-messages");
     messages.id = "lecture-chat-messages";
@@ -829,20 +826,20 @@ window.Controller = {
           type="text"
           dir="auto"
           autocomplete="off"
-          placeholder="Ask anything about the lecture…"
-          aria-label="Ask a question about the lecture"
+          placeholder="אפשר לשאול כל דבר על ההרצאה…"
+          aria-label="שאלה על ההרצאה"
         />
         <button
           id="lecture-chat-send"
           type="button"
           class="la-send-button"
-          title="Send question"
-          aria-label="Send question"
+          title="שליחת השאלה"
+          aria-label="שליחת השאלה"
         >
           ${Icons.svg("send", 18)}
         </button>
       </div>
-      <div class="la-disclaimer">AI can make mistakes. Double-check important info.</div>
+      <div class="la-disclaimer">ה-AI עלול לטעות. כדאי לבדוק מידע חשוב.</div>
     `;
 
     const sendButton = document.getElementById("lecture-chat-send") as HTMLButtonElement;
@@ -924,8 +921,8 @@ window.Controller = {
     const quizBody = getQuizBody();
     if (quizBody) {
       setQuizFooter();
-      renderStatus(quizBody, "info", "A new lecture has started.", {
-        label: "Start a quiz",
+      renderStatus(quizBody, "info", "התחילה הרצאה חדשה.", {
+        label: "התחלת תרגול",
         icon: "quiz",
         onClick: () => Controller.loadQuizTopics(),
       });
@@ -934,8 +931,8 @@ window.Controller = {
     const summaryBody = getSummaryBody();
     if (summaryBody) {
       setSummaryExportEnabled(false);
-      renderStatus(summaryBody, "info", "A new lecture has started.", {
-        label: "Generate summary",
+      renderStatus(summaryBody, "info", "התחילה הרצאה חדשה.", {
+        label: "יצירת סיכום",
         icon: "list",
         onClick: () => Controller.generateSummary(),
       });
@@ -965,17 +962,16 @@ window.Controller = {
     messagesContainer.querySelector(".la-chat-welcome")?.remove();
 
     const message = el("div", `lecture-chat-message ${sender}`);
-    message.dir = "auto";
 
     if (sender === "user") {
+      message.dir = getTextDirection(text);
       message.textContent = text;
     } else {
       const header = el("div", "la-answer-header");
       header.appendChild(iconElement("chat", 14, "la-answer-badge"));
-      header.appendChild(el("span", "la-answer-label", "Based on the lecture"));
+      header.appendChild(el("span", "la-answer-label", "על סמך ההרצאה"));
 
       const content = el("div", "la-answer-content");
-      content.dir = "auto";
 
       message.appendChild(header);
       message.appendChild(content);
@@ -1015,7 +1011,7 @@ window.Controller = {
       const content = loadingMessage.querySelector(".la-answer-content");
       if (content) {
         content.innerHTML = `
-          <span class="lecture-chat-loading-dots" aria-label="Thinking...">
+          <span class="lecture-chat-loading-dots" aria-label="חושב...">
             <span></span><span></span><span></span>
           </span>
         `;
@@ -1033,7 +1029,7 @@ window.Controller = {
       (response: AskLectureResponse) => {
         if (chrome.runtime.lastError) {
           if (loadingMessage) {
-            fillAssistantMessage(loadingMessage, "Connection error. Please try again.", true);
+            fillAssistantMessage(loadingMessage, "שגיאת חיבור. אפשר לנסות שוב.", true);
           }
 
           return;
@@ -1043,7 +1039,7 @@ window.Controller = {
           if (loadingMessage) {
             fillAssistantMessage(
               loadingMessage,
-              response?.error || "Error receiving a response from the server.",
+              response?.error || "שגיאה בקבלת תשובה מהשרת.",
               true,
               response?.errorKind === "not_signed_in" ? SIGN_IN_ACTION : undefined,
             );
@@ -1052,7 +1048,7 @@ window.Controller = {
           return;
         }
 
-        const answer = response.answer || "No response was received from the server.";
+        const answer = response.answer || "לא התקבלה תשובה מהשרת.";
 
         if (loadingMessage) {
           fillAssistantMessage(loadingMessage, answer, !response.answer);
@@ -1095,7 +1091,7 @@ window.Controller = {
     quizTopicsActive = false;
     quizRequestToken += 1;
 
-    const { panel, body, footer } = createSidePanel("lecture-quiz-panel", "Practice Quiz");
+    const { panel, body, footer } = createSidePanel("lecture-quiz-panel", "תרגול");
 
     const quizBody = el("div", "la-quiz-body");
     quizBody.id = "lecture-quiz-body";
@@ -1133,7 +1129,7 @@ window.Controller = {
   },
 
   loadQuizTopics(): void {
-    requestQuizTopics("Finding topics from the lecture…", (body, response) => {
+    requestQuizTopics("מחפש נושאים מההרצאה…", (body, response) => {
       if (renderQuizStartProblem(body, response, () => Controller.loadQuizTopics())) {
         return;
       }
@@ -1153,13 +1149,9 @@ window.Controller = {
     setQuizFooter();
 
     const intro = el("div", "la-quiz-intro");
-    intro.appendChild(el("h2", "la-quiz-title", "Choose a topic"));
+    intro.appendChild(el("h2", "la-quiz-title", "בחירת נושא"));
     intro.appendChild(
-      el(
-        "p",
-        "la-quiz-subtitle",
-        `You'll get ${QUIZ_SET_SIZE} questions based on what the lecture covered.`,
-      ),
+      el("p", "la-quiz-subtitle", `${QUIZ_SET_SIZE} שאלות על סמך מה שנלמד בהרצאה.`),
     );
     body.appendChild(intro);
 
@@ -1171,7 +1163,7 @@ window.Controller = {
       button.appendChild(iconElement("quiz", 16, "la-suggestion-icon"));
 
       const label = el("span", "la-suggestion-text", topic);
-      label.dir = "auto";
+      label.dir = getTextDirection(topic);
       button.appendChild(label);
       button.appendChild(iconElement("chevron", 16, "la-suggestion-chevron"));
 
@@ -1205,7 +1197,7 @@ window.Controller = {
   // More questions on the same topic. The finished set has no questions left
   // on the server, so a new set is started first (one AI action).
   startNewQuizSet(topic: string): void {
-    requestQuizTopics("Preparing new questions…", (body, response) => {
+    requestQuizTopics("מכין שאלות חדשות…", (body, response) => {
       if (renderQuizStartProblem(body, response, () => Controller.startNewQuizSet(topic))) {
         return;
       }
@@ -1226,7 +1218,7 @@ window.Controller = {
     session.failed = false;
 
     setQuizFooter();
-    renderStatus(body, "loading", "Preparing your question…");
+    renderStatus(body, "loading", "מכין את השאלה…");
 
     const pending = session.prefetched || requestQuizQuestion(session);
     session.prefetched = null;
@@ -1248,15 +1240,15 @@ window.Controller = {
       renderStatus(
         body,
         "error",
-        response.error || "Error preparing the question.",
+        response.error || "שגיאה בהכנת השאלה.",
         ...actionsForError(response.errorKind, () => Controller.loadNextQuizQuestion()),
       );
       return;
     }
 
     if (!response.enoughContent || !response.options?.length) {
-      renderStatus(body, "info", "A question cannot be prepared for this topic right now.", {
-        label: "Choose another topic",
+      renderStatus(body, "info", "לא ניתן להכין שאלה בנושא הזה כרגע.", {
+        label: "בחירת נושא אחר",
         onClick: () => Controller.loadQuizTopics(),
       });
       return;
@@ -1286,13 +1278,13 @@ window.Controller = {
     const progress = el("div", "la-quiz-progress");
     const progressRow = el("div", "la-quiz-progress-row");
     progressRow.appendChild(
-      el("span", "la-quiz-counter", `Question ${session.index + 1} of ${QUIZ_SET_SIZE}`),
+      el("span", "la-quiz-counter", `שאלה ${session.index + 1} מתוך ${QUIZ_SET_SIZE}`),
     );
 
     if (session.streak >= 2) {
       const streak = el("span", "la-streak");
       streak.appendChild(iconElement("flame", 13));
-      streak.appendChild(el("span", "", `${session.streak} in a row`));
+      streak.appendChild(el("span", "", `${session.streak} ברצף`));
       progressRow.appendChild(streak);
     }
 
@@ -1307,9 +1299,8 @@ window.Controller = {
 
     const card = el("div", "la-question-card");
     const topicLabel = el("div", "la-question-topic", session.topic);
-    topicLabel.dir = "auto";
+    topicLabel.dir = getTextDirection(session.topic);
     const heading = el("h3", "la-question-text lecture-quiz-heading");
-    heading.dir = "auto";
     Controller.renderMathInto(heading, question);
     card.appendChild(topicLabel);
     card.appendChild(heading);
@@ -1322,9 +1313,8 @@ window.Controller = {
       const button = el("button", "lecture-quiz-option");
       button.type = "button";
 
-      const letter = el("span", "la-option-letter", "ABCD"[index] || "");
+      const letter = el("span", "la-option-letter", "אבגד"[index] || "");
       const label = el("span", "la-option-text");
-      label.dir = "auto";
       Controller.renderMathInto(label, option.text);
 
       button.appendChild(letter);
@@ -1389,22 +1379,20 @@ window.Controller = {
     );
     const title = el("div", "la-feedback-title");
     title.appendChild(iconElement(isCorrect ? "check" : "alert", 16));
-    title.appendChild(el("span", "", isCorrect ? "Correct!" : "Not quite"));
+    title.appendChild(el("span", "", isCorrect ? "נכון!" : "לא מדויק"));
     feedback.appendChild(title);
 
     const explanation = el("div", "la-feedback-text");
-    explanation.dir = "auto";
     Controller.renderMathInto(explanation, chosen.explanation);
     feedback.appendChild(explanation);
 
     if (!isCorrect && correctOption) {
-      // The English label sits on its own line so it doesn't set the
-      // direction of a Hebrew explanation.
+      // The Hebrew label sits on its own line, because the explanation has
+      // its own direction.
       const correctBlock = el("div", "la-feedback-correct");
-      correctBlock.appendChild(el("div", "la-feedback-label", "Correct answer"));
+      correctBlock.appendChild(el("div", "la-feedback-label", "התשובה הנכונה"));
 
       const correctExplanation = el("div", "la-feedback-text");
-      correctExplanation.dir = "auto";
       Controller.renderMathInto(correctExplanation, correctOption.explanation);
       correctBlock.appendChild(correctExplanation);
       feedback.appendChild(correctBlock);
@@ -1419,14 +1407,14 @@ window.Controller = {
 
     const isLast = session.index >= QUIZ_SET_SIZE;
 
-    const endButton = makeButton("la-button la-button-secondary", "End");
+    const endButton = makeButton("la-button la-button-secondary", "סיום");
     endButton.addEventListener("click", () => {
       Controller.renderQuizResults();
     });
 
     const nextButton = makeButton(
       "la-button la-button-primary lecture-quiz-btn-primary",
-      isLast ? "See results" : "Next question",
+      isLast ? "לתוצאות" : "לשאלה הבאה",
       { name: "arrow", position: "end" },
     );
     nextButton.addEventListener("click", () => {
@@ -1472,24 +1460,24 @@ window.Controller = {
 
     const heading = el("h2", "la-quiz-title");
     if (ratio >= 0.8) {
-      heading.append("Great ");
-      heading.appendChild(el("span", "la-marker", "work!"));
+      heading.append("עבודה ");
+      heading.appendChild(el("span", "la-marker", "מצוינת!"));
     } else if (ratio >= 0.5) {
-      heading.append("Good ");
-      heading.appendChild(el("span", "la-marker", "effort!"));
+      heading.append("מאמץ ");
+      heading.appendChild(el("span", "la-marker", "יפה!"));
     } else {
-      heading.append("Keep ");
-      heading.appendChild(el("span", "la-marker", "practicing"));
+      heading.append("כדאי ");
+      heading.appendChild(el("span", "la-marker", "להמשיך לתרגל"));
     }
     summary.appendChild(heading);
     summary.appendChild(
-      el("p", "la-quiz-subtitle", `You answered ${session.correct} of ${answered} correctly.`),
+      el("p", "la-quiz-subtitle", `תשובות נכונות: ${session.correct} מתוך ${answered}.`),
     );
     body.appendChild(summary);
 
     const card = el("div", "la-results-card");
     const topicLabel = el("div", "la-section-label", session.topic);
-    topicLabel.dir = "auto";
+    topicLabel.dir = getTextDirection(session.topic);
     card.appendChild(topicLabel);
 
     session.results.forEach((result) => {
@@ -1497,7 +1485,6 @@ window.Controller = {
       row.appendChild(iconElement(result.correct ? "check" : "close", 15, "la-result-mark"));
 
       const text = el("div", "la-result-text");
-      text.dir = "auto";
       Controller.renderMathInto(text, result.question);
       row.appendChild(text);
 
@@ -1509,12 +1496,12 @@ window.Controller = {
 
     const topic = session.topic;
 
-    const topicsButton = makeButton("la-button la-button-secondary", "Change topic");
+    const topicsButton = makeButton("la-button la-button-secondary", "נושא אחר");
     topicsButton.addEventListener("click", () => {
       Controller.loadQuizTopics();
     });
 
-    const againButton = makeButton("la-button la-button-primary", "New questions", {
+    const againButton = makeButton("la-button la-button-primary", "שאלות חדשות", {
       name: "retry",
       position: "start",
     });
@@ -1539,7 +1526,7 @@ window.Controller = {
     summaryRequestPending = false;
     summaryRequestToken += 1;
 
-    const { panel, body, footer } = createSidePanel("lecture-summary-panel", "Lecture Summary");
+    const { panel, body, footer } = createSidePanel("lecture-summary-panel", "סיכום ההרצאה");
 
     const summaryBody = el("div", "la-summary-body");
     summaryBody.id = "lecture-summary-body";
@@ -1547,7 +1534,7 @@ window.Controller = {
 
     footer.classList.add("la-footer-actions");
 
-    const exportButton = makeButton("la-button la-button-secondary", "Export PDF", {
+    const exportButton = makeButton("la-button la-button-secondary", "ייצוא ל-PDF", {
       name: "download",
       position: "start",
     });
@@ -1559,7 +1546,7 @@ window.Controller = {
       }
     });
 
-    const practiceButton = makeButton("la-button la-button-primary", "Practice this", {
+    const practiceButton = makeButton("la-button la-button-primary", "תרגול החומר", {
       name: "arrow",
       position: "end",
     });
@@ -1605,7 +1592,7 @@ window.Controller = {
     summaryRequestPending = true;
     const token = ++summaryRequestToken;
     setSummaryExportEnabled(false);
-    renderStatus(body, "loading", "Writing your summary… This can take up to a minute.");
+    renderStatus(body, "loading", "כותב את הסיכום… זה יכול לקחת עד דקה.");
 
     // The board flush masks this panel only if the page reports it first.
     BoardState.report();
@@ -1628,7 +1615,7 @@ window.Controller = {
           renderStatus(
             currentBody,
             "error",
-            "Connection error. Please try again.",
+            "שגיאת חיבור. אפשר לנסות שוב.",
             retryAction(() => Controller.generateSummary()),
           );
         }
@@ -1650,12 +1637,7 @@ window.Controller = {
           actions.push(previous);
         }
 
-        renderStatus(
-          currentBody,
-          "error",
-          response?.error || "Error generating summary.",
-          ...actions,
-        );
+        renderStatus(currentBody, "error", response?.error || "שגיאה ביצירת הסיכום.", ...actions);
       }
     });
   },
@@ -1672,13 +1654,13 @@ window.Controller = {
     body.textContent = "";
 
     const toolbar = el("div", "la-summary-toolbar");
-    const time = generatedAt.toLocaleTimeString([], {
+    const time = generatedAt.toLocaleTimeString("he", {
       hour: "2-digit",
       minute: "2-digit",
     });
-    toolbar.appendChild(el("span", "la-summary-meta", `Generated at ${time}`));
+    toolbar.appendChild(el("span", "la-summary-meta", `נוצר בשעה ${time}`));
 
-    const regenerate = makeButton("la-ghost-button", "Regenerate", {
+    const regenerate = makeButton("la-ghost-button", "יצירה מחדש", {
       name: "retry",
       position: "start",
     });
@@ -1689,10 +1671,11 @@ window.Controller = {
     body.appendChild(toolbar);
 
     const parsed = new DOMParser().parseFromString(Controller.renderMathInHtml(html), "text/html");
-    const source = parsed.querySelector(".summary-content") || parsed.body;
+    const source = parsed.querySelector<HTMLElement>(".summary-content") || parsed.body;
 
     const article = el("article", "la-summary-content");
-    article.dir = "auto";
+    // Set by buildSummaryHtml from the whole summary.
+    article.dir = source.dir;
     article.append(...Array.from(source.childNodes).map((node) => document.importNode(node, true)));
 
     body.appendChild(article);
@@ -1700,13 +1683,14 @@ window.Controller = {
     setSummaryExportEnabled(true);
   },
 
-  // Renders text that may contain LaTeX math into an element. Plain text is
-  // inserted as textContent (XSS-safe); only the math segments are handed to
-  // KaTeX, which produces its own safe markup. Supports the delimiters that the
-  // model uses in practice: $$...$$ and \[...\] (display), $...$ and \(...\)
-  // (inline).
+  // Renders text that may contain LaTeX math into an element, and sets the
+  // element's direction from the text. Plain text is inserted as textContent
+  // (XSS-safe); only the math segments are handed to KaTeX, which produces its
+  // own safe markup. Supports the delimiters that the model uses in practice:
+  // $$...$$ and \[...\] (display), $...$ and \(...\) (inline).
   renderMathInto(target: HTMLElement, raw: string): void {
     target.textContent = "";
+    target.dir = getTextDirection(raw);
 
     // Split on all four delimiter styles, keeping the delimiters so each
     // segment can be classified. [\s\S] matches across newlines for display math.
@@ -1761,6 +1745,7 @@ window.Controller = {
 
       if (expression !== null) {
         const span = document.createElement("span");
+        span.dir = "ltr";
 
         try {
           span.innerHTML = katex.renderToString(expression, {

@@ -14,7 +14,7 @@ async function checkQuestion(question) {
     return {
         ok: false,
         errorKind: "too_large",
-        error: `Your question is too long. Please keep it to ${maxQuestionChars.toLocaleString("en")} characters or fewer.`,
+        error: `השאלה ארוכה מדי. אפשר לשלוח עד ${maxQuestionChars.toLocaleString("he")} תווים.`,
     };
 }
 async function askLecture(question, transcript) {

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="he" dir="rtl">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AI Lecture Assistant — Settings</title>
+    <title>AI Lecture Assistant — הגדרות</title>
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Rubik:wght@400;500;600;700&family=Roboto:wght@500&display=swap"
@@ -31,11 +31,10 @@
             <label class="consent-row">
               <input id="privacy-consent" class="checkbox" type="checkbox" />
               <span class="consent-text" id="consent-text">
-                I understand that audio from the selected tab, its transcript, the questions I
-                submit, and pictures of the lecture video (to read slides and the board) are sent
-                through the AI Lecture Assistant server to OpenAI to provide the study features.
-                Pictures may show people or anything displayed over the video. The server does not
-                store audio, pictures or transcripts.
+                ידוע לי שהקול מהלשונית שנבחרה, התמלול שלו, השאלות שאשלח ותמונות מסרטון ההרצאה
+                (לקריאת השקופיות והלוח) נשלחים דרך השרת של AI Lecture Assistant אל OpenAI כדי לספק
+                את כלי הלמידה. בתמונות עשויים להופיע אנשים או כל דבר שמוצג מעל הסרטון. השרת לא שומר
+                את הקול, את התמונות או את התמלולים.
               </span>
             </label>
             <a
@@ -43,7 +42,7 @@
               href="https://github.com/menahemelbaz/ai-lecture-assistant/blob/main/PRIVACY.md"
               target="_blank"
               rel="noopener noreferrer"
-              >Privacy Policy</a
+              >מדיניות הפרטיות</a
             >
             <p class="message is-error" id="privacy-status" role="status"></p>
           </div>
@@ -73,7 +72,7 @@
                 d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.2-.1-2.4-.4-3.5z"
               />
             </svg>
-            <span>Sign in with Google</span>
+            <span>התחברות עם Google</span>
           </button>
 
           <p class="message" id="sign-in-message" role="status"></p>
@@ -84,26 +83,26 @@
         <div id="account-signed-in" class="card-body" hidden>
           <div class="account-row">
             <span class="avatar" id="account-avatar" aria-hidden="true"></span>
-            <span class="account-email" id="account-email"></span>
-            <button id="sign-out-button" class="btn-text" type="button">Sign out</button>
+            <span class="account-email" id="account-email" dir="ltr"></span>
+            <button id="sign-out-button" class="btn-text" type="button">התנתקות</button>
           </div>
 
           <hr class="divider" />
 
           <div class="usage" id="account-usage" hidden>
-            <p class="usage-title">Today's usage</p>
+            <p class="usage-title">השימוש היום</p>
             <div class="meters">
               <div class="meter">
                 <div class="meter-row">
-                  <span class="meter-label">Transcription</span>
-                  <span class="meter-value" id="usage-audio"></span>
+                  <span class="meter-label">תמלול (דקות)</span>
+                  <span class="meter-value" id="usage-audio" dir="ltr"></span>
                 </div>
                 <div class="meter-track"><span id="usage-audio-bar"></span></div>
               </div>
               <div class="meter">
                 <div class="meter-row">
-                  <span class="meter-label">AI actions</span>
-                  <span class="meter-value" id="usage-actions"></span>
+                  <span class="meter-label">פעולות AI</span>
+                  <span class="meter-value" id="usage-actions" dir="ltr"></span>
                 </div>
                 <div class="meter-track"><span id="usage-actions-bar"></span></div>
               </div>
@@ -120,10 +119,10 @@
           <div class="board-setting" id="board-setting">
             <label class="switch-row">
               <span class="switch-label">
-                <span class="switch-title">Read slides and board</span>
+                <span class="switch-title">קריאת השקופיות והלוח</span>
                 <span class="switch-help" id="board-capture-help">
-                  Reads slides and board writing from the lecture video and adds them to the
-                  transcript. Uses pictures of the video.
+                  קורא את הכתוב בשקופיות ובלוח מתוך סרטון ההרצאה ומוסיף אותו לתמלול. לשם כך נעשה
+                  שימוש בתמונות מהסרטון.
                 </span>
               </span>
               <input
@@ -140,7 +139,7 @@
 
           <div class="delete-account" id="delete-account">
             <button id="delete-account-button" class="btn-text btn-danger-text" type="button">
-              Delete account
+              מחיקת החשבון
             </button>
 
             <div
@@ -151,13 +150,11 @@
               hidden
             >
               <p class="delete-confirm-text" id="delete-confirm-text">
-                This deletes your account and usage history from the server. It cannot be undone.
+                החשבון והיסטוריית השימוש יימחקו מהשרת. אי אפשר לבטל את הפעולה.
               </p>
               <div class="delete-actions">
-                <button id="delete-confirm-button" class="btn-danger" type="button">Delete</button>
-                <button id="delete-cancel-button" class="btn-secondary" type="button">
-                  Cancel
-                </button>
+                <button id="delete-confirm-button" class="btn-danger" type="button">מחיקה</button>
+                <button id="delete-cancel-button" class="btn-secondary" type="button">ביטול</button>
               </div>
             </div>
 
