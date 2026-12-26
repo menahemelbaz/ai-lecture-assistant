@@ -789,6 +789,41 @@
   unicode-bidi: isolate;
 }
 
+/* A formula never breaks across lines. */
+.la-panel .katex {
+  white-space: nowrap;
+}
+
+.la-panel .katex-display {
+  max-width: 100%;
+  margin-block: calc(1em - 3px);
+  padding-block: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* An inline formula wider than its text block scrolls inside that block. */
+.la-answer-content,
+.la-question-text,
+.la-option-text,
+.la-feedback-text,
+.la-result-text,
+.la-summary-content {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Small scripts reach slightly past the line box: room for them, so that the
+   overflow above does not cut them. The margin keeps the layout unchanged. */
+.la-panel .la-answer-content,
+.la-panel .la-question-text,
+.la-panel .la-option-text,
+.la-panel .la-feedback-text,
+.la-panel .la-result-text {
+  margin-block: -3px;
+  padding-block: 3px;
+}
+
 .la-panel .la-strong {
   font-weight: 600;
   background: linear-gradient(transparent 55%, var(--la-marker-soft) 55%);
@@ -1248,6 +1283,8 @@
 }
 
 .la-summary-content {
+  /* Its overflow lets a flex parent shrink it, which would cut the text. */
+  flex-shrink: 0;
   padding: 16px;
   border-radius: 14px;
   background: var(--la-card);

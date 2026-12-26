@@ -215,10 +215,11 @@ export function buildSummaryHtml(summary: string): string {
       .katex-mathml { display: none !important; }
 
       /* Math is inherently left-to-right; isolate it so it is not reordered by
-         the surrounding RTL text flow. */
+         the surrounding RTL text flow, and never break it across lines. */
       .katex {
         direction: ltr;
         unicode-bidi: isolate;
+        white-space: nowrap;
       }
 
       .katex-display {
