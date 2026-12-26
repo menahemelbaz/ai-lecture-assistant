@@ -613,6 +613,15 @@ cross-origin). Only the video's rectangle, cropped locally, is sent.
   inside a fullscreen player) do not block the snapshot, a frame with only
   controls masked is clean, and only panel cells count as changed in the
   calm score.
+  Panels are masked from the moment they open (fixed Dec 25, 2026; a real
+  transcript had a [Board] chunk with our own summary panel): the page reports
+  its state right after a panel is shown, during a drag (≤ every 200 ms), after
+  it and on close, and ignores opacity for panels (the opening animation starts
+  at 0). After a snapshot the regular checks wait for the next page state, then
+  1 s after any panel change (the track runs at ≤ 2 fps); a frame begun before
+  the change is dropped. The flush never waits, but masks a panel's previous
+  place for that second. A snapshot request older than 300 ms (`sentAt`) is not
+  drawn, since the panel is already open.
 - Uploader (`src/offscreen/boardUploader.ts`): one request at a time, only
   the newest frame waits; `previousText` = last ≤ 4000 chars of board text
   added this session. New text (deduped: normalized text already added, or
