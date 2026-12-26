@@ -14,6 +14,10 @@
 // A rejected one is replaced once, if time allows; the request still uses one
 // question of the set.
 //
+// Every summary is checked by a second model call, which may correct or remove
+// single lines. The check is part of the same AI action, and if it fails the
+// summary is returned as it was written.
+//
 // Response shapes mirror the extension's existing types (AskLectureResponse,
 // QuizTopicsResponse, QuizQuestionResponse) so the extension side of the
 // migration stays small. The summary comes back as Markdown; the extension
@@ -34,7 +38,9 @@ import {
   buildQuizCheckMessages,
   buildQuizQuestionMessages,
   buildQuizTopicsMessages,
+  buildSummaryCheckMessages,
   buildSummaryMessages,
+  MAX_SUMMARY_CORRECTIONS,
 } from "../prompts.js";
 
 /**
@@ -47,7 +53,7 @@ const MIN_QUIZ_TRANSCRIPT_LENGTH = 20;
 const QUIZ_SET_ID_PATTERN =
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
 
-type Feature = "ask" | "summary" | "quiz_topics" | "quiz_question" | "quiz_check";
+type Feature = "ask" | "summary" | "summary_check" | "quiz_topics" | "quiz_question" | "quiz_check";
 
 type ChatOutcome = { ok: true; text: string } | { ok: false; errorKind: AiErrorKind };
 
@@ -82,6 +88,26 @@ interface QuizCheck {
 /** Why the check refused a question. The only detail about it that is logged. */
 type QuizRejection =
   "inconsistent_with_lecture" | "no_answer" | "multiple_answers" | "different_answer";
+
+/** One line of the summary to replace; an empty text removes it. */
+interface SummaryCorrection {
+  /** Index of the line in the summary, from 0. */
+  line: number;
+  text: string;
+}
+
+/**
+ * A relation in the summary, as the check model compared it with the lecture.
+ * Only the fields that are counted for the log; the claim's text is never read.
+ */
+interface SummaryClaim {
+  /** Index of the line in the summary, from 0. */
+  line: number;
+  summaryStatus: string;
+  lectureStatus: string;
+}
+
+const CLAIM_STATUSES = ["known", "proven", "assumed", "open"];
 
 const MALFORMED_QUESTION_MESSAGE = "Question generation returned a malformed question.";
 const REJECTED_QUESTION_MESSAGE = "Could not generate a reliable question. Please try again.";
@@ -124,6 +150,75 @@ function findQuizRejection(question: QuizQuestion, check: QuizCheck): QuizReject
   }
 
   return question.options[check.correctOptions[0]].isCorrect ? null : "different_answer";
+}
+
+/** null = the reply is invalid, and none of it may be used. */
+function readSummaryCorrections(value: unknown, lineCount: number): SummaryCorrection[] | null {
+  const corrections = (value as { corrections?: unknown } | null)?.corrections;
+
+  if (!Array.isArray(corrections) || corrections.length > MAX_SUMMARY_CORRECTIONS) {
+    return null;
+  }
+
+  const allValid = corrections.every(
+    (item): item is SummaryCorrection =>
+      !!item &&
+      typeof item === "object" &&
+      Number.isInteger(item.line) &&
+      item.line >= 0 &&
+      item.line < lineCount &&
+      typeof item.text === "string" &&
+      !/[\u0000-\u001f\u2028\u2029]/.test(item.text),
+  );
+
+  if (!allValid || new Set(corrections.map((item) => item.line)).size !== corrections.length) {
+    return null;
+  }
+
+  return corrections;
+}
+
+/** null = the claims are missing or malformed. They are only counted for the log. */
+function readSummaryClaims(value: unknown, lineCount: number): SummaryClaim[] | null {
+  const claims = (value as { claims?: unknown } | null)?.claims;
+
+  if (!Array.isArray(claims)) {
+    return null;
+  }
+
+  const allValid = claims.every(
+    (item): item is SummaryClaim =>
+      !!item &&
+      typeof item === "object" &&
+      Number.isInteger(item.line) &&
+      item.line >= 0 &&
+      item.line < lineCount &&
+      CLAIM_STATUSES.includes(item.summaryStatus) &&
+      [...CLAIM_STATUSES, "unsupported"].includes(item.lectureStatus),
+  );
+
+  return allValid ? claims : null;
+}
+
+/** Counts claims that should have led to a correction of their line, but did not. */
+function countUnresolvedClaims(claims: SummaryClaim[], corrections: SummaryCorrection[]): number {
+  const correctedLines = new Set(corrections.map(({ line }) => line));
+  const isEstablished = (status: string) => status === "known" || status === "proven";
+
+  return claims.filter(
+    ({ line, summaryStatus, lectureStatus }) =>
+      isEstablished(summaryStatus) && !isEstablished(lectureStatus) && !correctedLines.has(line),
+  ).length;
+}
+
+/** Replaces or removes the corrected lines; every other line stays exactly as it is. */
+function applySummaryCorrections(lines: string[], corrections: SummaryCorrection[]): string {
+  const textByLine = new Map(corrections.map(({ line, text }) => [line, text]));
+
+  return lines
+    .map((line, index) => textByLine.get(index) ?? line)
+    .filter((line, index) => !textByLine.has(index) || line.trim() !== "")
+    .join("\n");
 }
 
 function isValidQuizQuestion(value: unknown): value is QuizQuestion {
@@ -215,14 +310,16 @@ export async function chatFeatureRoutes(
     return { ok: true, text: result.data.text };
   }
 
-  // ask and summary: one action, refunded if the call fails.
+  // ask and summary: one action, refunded if the call fails. `day` is the day
+  // it was charged to, for the cost of further calls of the same request.
   async function runChargedChat(
     request: FastifyRequest,
     reply: FastifyReply,
     feature: "ask" | "summary",
     settings: ReasoningSettings,
     messages: ChatMessage[],
-  ): Promise<string | null> {
+    timeoutMs?: number,
+  ): Promise<{ text: string; day: string } | null> {
     const user = userOf(request);
     const reservation = await quota.guard(user, reply, "ai_actions", 1);
 
@@ -232,6 +329,7 @@ export async function chatFeatureRoutes(
 
     const outcome = await runChat(request, user, feature, settings, messages, {
       day: reservation.day,
+      timeoutMs,
     });
 
     if (!outcome.ok) {
@@ -240,7 +338,69 @@ export async function chatFeatureRoutes(
       return null;
     }
 
-    return outcome.text;
+    return { text: outcome.text, day: reservation.day };
+  }
+
+  // Asks the check model for errors in a summary and applies its corrections.
+  // If the check fails in any way (no time left, provider error, timeout,
+  // invalid output), the summary is returned as it was written.
+  async function checkSummary(
+    request: FastifyRequest,
+    transcript: string,
+    summary: string,
+    day: string,
+    timeoutMs: number,
+  ): Promise<string> {
+    const keepOriginal = (cause: string) => {
+      request.log.warn({ cause }, "summary_check_failed");
+      return summary;
+    };
+
+    if (timeoutMs < config.summaryTime.minCheckMs) {
+      return keepOriginal("no_time_left");
+    }
+
+    const outcome = await runChat(
+      request,
+      userOf(request),
+      "summary_check",
+      config.features.summaryCheck,
+      buildSummaryCheckMessages(transcript, summary),
+      { json: true, day, timeoutMs },
+    );
+
+    if (!outcome.ok) {
+      return keepOriginal(outcome.errorKind);
+    }
+
+    const lines = summary.split("\n");
+    const check = parseJson(outcome.text);
+    const corrections = readSummaryCorrections(check, lines.length);
+
+    if (!corrections) {
+      return keepOriginal("invalid_output");
+    }
+
+    const corrected = applySummaryCorrections(lines, corrections);
+
+    if (!corrected.trim()) {
+      return keepOriginal("empty_result");
+    }
+
+    // Numbers only: claims quote the summary and the lecture. Unusable claims
+    // leave their two numbers out of the log and change nothing else.
+    const claims = readSummaryClaims(check, lines.length);
+    request.log.info(
+      {
+        corrections: corrections.length,
+        ...(claims && {
+          claims: claims.length,
+          unresolved: countUnresolvedClaims(claims, corrections),
+        }),
+      },
+      "summary_checked",
+    );
+    return corrected;
   }
 
   // Asks the check model about a question. If the check itself fails (provider
@@ -392,7 +552,7 @@ export async function chatFeatureRoutes(
         buildAskMessages(question, transcript),
       );
 
-      return answer === null ? reply : { ok: true, answer };
+      return answer === null ? reply : { ok: true, answer: answer.text };
     },
   );
 
@@ -411,15 +571,27 @@ export async function chatFeatureRoutes(
       },
     },
     async (request, reply) => {
+      const deadline = quota.now().getTime() + config.summaryTime.totalMs;
+      const timeLeft = () => deadline - quota.now().getTime();
+      const transcript = request.body.transcript.trim();
+
       const summary = await runChargedChat(
         request,
         reply,
         "summary",
         config.features.summary,
-        buildSummaryMessages(request.body.transcript.trim()),
+        buildSummaryMessages(transcript),
+        Math.min(config.openaiTimeoutMs, timeLeft()),
       );
 
-      return summary === null ? reply : { ok: true, summary };
+      if (summary === null) {
+        return reply;
+      }
+
+      return {
+        ok: true,
+        summary: await checkSummary(request, transcript, summary.text, summary.day, timeLeft()),
+      };
     },
   );
 

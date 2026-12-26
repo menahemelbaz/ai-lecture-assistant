@@ -161,6 +161,7 @@ function setupPanelDrag(panel: HTMLDivElement): void {
     event.preventDefault();
 
     placePanel(panel, event.clientX - offsetX, event.clientY - offsetY);
+    BoardState.reportThrottled();
   });
 
   const finishDrag = (event: PointerEvent): void => {
@@ -174,6 +175,11 @@ function setupPanelDrag(panel: HTMLDivElement): void {
 
     panel.classList.remove("is-dragging");
     pointerId = null;
+
+    if (dragged) {
+      BoardState.report();
+    }
+
     dragged = false;
   };
 
@@ -199,7 +205,7 @@ function createSidePanel(
 
   panel.innerHTML = `
     <div class="la-panel-header">
-      <span class="la-panel-logo"><img src="${getLogoUrl()}" alt="" draggable="false" /></span>
+      <img class="la-panel-logo" src="${getLogoUrl()}" alt="" draggable="false" />
       <div class="la-panel-title"></div>
       <div class="la-status" aria-live="polite">
         <span class="la-status-dot"></span>
@@ -219,7 +225,14 @@ function createSidePanel(
   }
 
   panel.querySelector<HTMLButtonElement>(".la-panel-close")?.addEventListener("click", () => {
-    hidePanel(panel);
+    closePanel(panel);
+  });
+
+  // The opening animation moves the panel a little: report where it ends up.
+  panel.addEventListener("animationend", (event) => {
+    if (event.target === panel) {
+      BoardState.report();
+    }
   });
 
   document.body.appendChild(panel);
@@ -259,6 +272,9 @@ function showPanel(panel: HTMLDivElement): void {
   } else {
     positionPanelBesideMainButton(panel);
   }
+
+  // Board capture must mask the panel from now on.
+  BoardState.report();
 }
 
 function hidePanel(panel: HTMLDivElement): void {
@@ -267,6 +283,12 @@ function hidePanel(panel: HTMLDivElement): void {
   }
 
   panel.style.display = "none";
+}
+
+/** The user closed the panel: hides it and tells board capture it is gone. */
+function closePanel(panel: HTMLDivElement): void {
+  hidePanel(panel);
+  BoardState.report();
 }
 
 /**
@@ -412,9 +434,7 @@ function renderStatus(
     box.appendChild(iconElement(kind === "error" ? "alert" : "bulb", 22, "la-state-icon"));
   }
 
-  const text = el("p", "la-state-text", message);
-  text.dir = "auto";
-  box.appendChild(text);
+  box.appendChild(el("p", "la-state-text", message));
 
   for (const action of actions) {
     box.appendChild(makeActionButton(action));
@@ -431,6 +451,7 @@ function renderChatWelcome(container: HTMLElement): void {
   const welcome = el("div", "la-chat-welcome");
 
   const hero = el("div", "la-welcome-hero");
+
   const heading = el("h2", "la-welcome-title", "היי! בואו ");
   heading.appendChild(el("span", "la-marker", "נלמד יחד"));
 
@@ -667,8 +688,8 @@ function buildScoreRing(correct: number, total: number): HTMLDivElement {
   ring.setAttribute("aria-label", `ציון: ${correct} מתוך ${total}`);
   ring.innerHTML = `
     <svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">
-      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#EFE5D9" stroke-width="12"></circle>
-      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#D9761F" stroke-width="12"
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#DCE8DF" stroke-width="12"></circle>
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#006b42" stroke-width="12"
         stroke-linecap="round" transform="rotate(-90 62 62)"
         stroke-dasharray="${(circumference * ratio).toFixed(1)} ${circumference.toFixed(1)}"></circle>
     </svg>
@@ -922,7 +943,7 @@ window.Controller = {
     const panel = Controller.createChat();
 
     if (isPanelOpen(panel)) {
-      hidePanel(panel);
+      closePanel(panel);
       return;
     }
 
@@ -941,9 +962,9 @@ window.Controller = {
     messagesContainer.querySelector(".la-chat-welcome")?.remove();
 
     const message = el("div", `lecture-chat-message ${sender}`);
-    message.dir = "auto";
 
     if (sender === "user") {
+      message.dir = getTextDirection(text);
       message.textContent = text;
     } else {
       const header = el("div", "la-answer-header");
@@ -951,7 +972,6 @@ window.Controller = {
       header.appendChild(el("span", "la-answer-label", "על סמך ההרצאה"));
 
       const content = el("div", "la-answer-content");
-      content.dir = "auto";
 
       message.appendChild(header);
       message.appendChild(content);
@@ -1087,7 +1107,7 @@ window.Controller = {
     const panel = Controller.createQuizPanel();
 
     if (isPanelOpen(panel)) {
-      hidePanel(panel);
+      closePanel(panel);
       return;
     }
 
@@ -1143,7 +1163,7 @@ window.Controller = {
       button.appendChild(iconElement("quiz", 16, "la-suggestion-icon"));
 
       const label = el("span", "la-suggestion-text", topic);
-      label.dir = "auto";
+      label.dir = getTextDirection(topic);
       button.appendChild(label);
       button.appendChild(iconElement("chevron", 16, "la-suggestion-chevron"));
 
@@ -1279,9 +1299,8 @@ window.Controller = {
 
     const card = el("div", "la-question-card");
     const topicLabel = el("div", "la-question-topic", session.topic);
-    topicLabel.dir = "auto";
+    topicLabel.dir = getTextDirection(session.topic);
     const heading = el("h3", "la-question-text lecture-quiz-heading");
-    heading.dir = "auto";
     Controller.renderMathInto(heading, question);
     card.appendChild(topicLabel);
     card.appendChild(heading);
@@ -1296,7 +1315,6 @@ window.Controller = {
 
       const letter = el("span", "la-option-letter", "אבגד"[index] || "");
       const label = el("span", "la-option-text");
-      label.dir = "auto";
       Controller.renderMathInto(label, option.text);
 
       button.appendChild(letter);
@@ -1365,18 +1383,16 @@ window.Controller = {
     feedback.appendChild(title);
 
     const explanation = el("div", "la-feedback-text");
-    explanation.dir = "auto";
     Controller.renderMathInto(explanation, chosen.explanation);
     feedback.appendChild(explanation);
 
     if (!isCorrect && correctOption) {
-      // The Hebrew label sits on its own line so it doesn't set the
-      // direction of an English explanation.
+      // The Hebrew label sits on its own line, because the explanation has
+      // its own direction.
       const correctBlock = el("div", "la-feedback-correct");
       correctBlock.appendChild(el("div", "la-feedback-label", "התשובה הנכונה"));
 
       const correctExplanation = el("div", "la-feedback-text");
-      correctExplanation.dir = "auto";
       Controller.renderMathInto(correctExplanation, correctOption.explanation);
       correctBlock.appendChild(correctExplanation);
       feedback.appendChild(correctBlock);
@@ -1461,7 +1477,7 @@ window.Controller = {
 
     const card = el("div", "la-results-card");
     const topicLabel = el("div", "la-section-label", session.topic);
-    topicLabel.dir = "auto";
+    topicLabel.dir = getTextDirection(session.topic);
     card.appendChild(topicLabel);
 
     session.results.forEach((result) => {
@@ -1469,7 +1485,6 @@ window.Controller = {
       row.appendChild(iconElement(result.correct ? "check" : "close", 15, "la-result-mark"));
 
       const text = el("div", "la-result-text");
-      text.dir = "auto";
       Controller.renderMathInto(text, result.question);
       row.appendChild(text);
 
@@ -1549,7 +1564,7 @@ window.Controller = {
     const panel = Controller.createSummaryPanel();
 
     if (isPanelOpen(panel)) {
-      hidePanel(panel);
+      closePanel(panel);
       return;
     }
 
@@ -1656,10 +1671,11 @@ window.Controller = {
     body.appendChild(toolbar);
 
     const parsed = new DOMParser().parseFromString(Controller.renderMathInHtml(html), "text/html");
-    const source = parsed.querySelector(".summary-content") || parsed.body;
+    const source = parsed.querySelector<HTMLElement>(".summary-content") || parsed.body;
 
     const article = el("article", "la-summary-content");
-    article.dir = "auto";
+    // Set by buildSummaryHtml from the whole summary.
+    article.dir = source.dir;
     article.append(...Array.from(source.childNodes).map((node) => document.importNode(node, true)));
 
     body.appendChild(article);
@@ -1667,13 +1683,14 @@ window.Controller = {
     setSummaryExportEnabled(true);
   },
 
-  // Renders text that may contain LaTeX math into an element. Plain text is
-  // inserted as textContent (XSS-safe); only the math segments are handed to
-  // KaTeX, which produces its own safe markup. Supports the delimiters that the
-  // model uses in practice: $$...$$ and \[...\] (display), $...$ and \(...\)
-  // (inline).
+  // Renders text that may contain LaTeX math into an element, and sets the
+  // element's direction from the text. Plain text is inserted as textContent
+  // (XSS-safe); only the math segments are handed to KaTeX, which produces its
+  // own safe markup. Supports the delimiters that the model uses in practice:
+  // $$...$$ and \[...\] (display), $...$ and \(...\) (inline).
   renderMathInto(target: HTMLElement, raw: string): void {
     target.textContent = "";
+    target.dir = getTextDirection(raw);
 
     // Split on all four delimiter styles, keeping the delimiters so each
     // segment can be classified. [\s\S] matches across newlines for display math.
@@ -1728,8 +1745,6 @@ window.Controller = {
 
       if (expression !== null) {
         const span = document.createElement("span");
-        // Also keeps the formula out of the dir="auto" detection, so Hebrew
-        // text that starts with one stays right-to-left.
         span.dir = "ltr";
 
         try {

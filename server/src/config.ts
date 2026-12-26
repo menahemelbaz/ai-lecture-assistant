@@ -16,11 +16,13 @@ export interface ReasoningSettings {
 }
 
 /**
- * Only the free plan exists for now. A paid plan is added here (and in
- * `plans` below) with its own limits; quota.ts already skips the free-tier
- * budget for any plan whose `countsTowardFreeTierBudget` is false.
+ * "free" is every account's default. "tester" is for the owner's own testing
+ * and is set only with scripts/set-plan.mjs, never through the API. A paid plan
+ * is added here (and in `plans` below, and in KNOWN_PLANS in auth.ts) with its
+ * own limits; quota.ts skips the free-tier budget for any plan whose
+ * `countsTowardFreeTierBudget` is false.
  */
-export type PlanName = "free";
+export type PlanName = "free" | "tester";
 
 export interface PlanLimits {
   dailyAudioSeconds: number;
@@ -87,6 +89,16 @@ export interface ServerConfig {
     minSecondAttemptMs: number;
   };
   /**
+   * Time budget of POST /v1/summary, which makes 1 or 2 model calls (the summary
+   * and its check). The extension aborts after 75 s.
+   */
+  summaryTime: {
+    /** Both model calls together; each call gets only what is left of it. */
+    totalMs: number;
+    /** The check starts only with at least this left. */
+    minCheckMs: number;
+  };
+  /**
    * Requests per window (fixed window per key, in memory; see rateLimit.ts).
    * Normal use is ~2 transcription uploads a minute plus retries and a few
    * feature calls, so the per-user limit leaves wide headroom.
@@ -109,6 +121,8 @@ export interface ServerConfig {
   features: {
     ask: ReasoningSettings;
     summary: ReasoningSettings;
+    /** Checks each generated summary before it is returned. */
+    summaryCheck: ReasoningSettings;
     quizTopics: ReasoningSettings;
     quizQuestion: ReasoningSettings;
     /** Checks each generated quiz question before it is returned. */
@@ -202,7 +216,8 @@ function readBoolean(env: NodeJS.ProcessEnv, name: string, fallback: boolean): b
   throw new Error(`${name} must be true or false, got "${env[name]}".`);
 }
 
-function readDatabaseSsl(env: NodeJS.ProcessEnv): ServerConfig["database"]["ssl"] {
+/** Exported for scripts/set-plan.mjs, which needs only the database settings. */
+export function readDatabaseSsl(env: NodeJS.ProcessEnv): ServerConfig["database"]["ssl"] {
   const raw = env.DATABASE_SSL?.trim().toLowerCase();
 
   if (!raw || raw === "false" || raw === "0") {
@@ -278,6 +293,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         dailyBoardFrames: readInt(env, "FREE_DAILY_BOARD_FRAMES", 300),
         countsTowardFreeTierBudget: true,
       },
+      // Fixed values: still a cap on the OpenAI bill, but far above real use.
+      tester: {
+        dailyAudioSeconds: 1440 * 60,
+        dailyAiActions: 500,
+        dailyBoardFrames: 5000,
+        countsTowardFreeTierBudget: false,
+      },
     },
     freeTierMonthlyBudgetUsd: readPositiveNumber(env, "FREE_TIER_MONTHLY_BUDGET_USD", 50),
     prices: {
@@ -295,6 +317,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       totalMs: 24_000,
       minSecondAttemptMs: 12_000,
     },
+    summaryTime: {
+      totalMs: 65_000,
+      minCheckMs: 10_000,
+    },
     rateLimits: {
       windowMs: 60_000,
       perUser: readInt(env, "RATE_LIMIT_PER_USER_PER_MINUTE", 60),
@@ -308,7 +334,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     },
     features: {
       ask: { effort: "low", maxCompletionTokens: 2000 },
-      summary: { effort: "low", maxCompletionTokens: 6000 },
+      summary: {
+        effort: readChoice(
+          env,
+          "SUMMARY_REASONING_EFFORT",
+          ["none", "low", "medium", "high"] as const,
+          "medium",
+        ),
+        maxCompletionTokens: 8000,
+      },
+      summaryCheck: {
+        effort: readChoice(
+          env,
+          "SUMMARY_CHECK_REASONING_EFFORT",
+          ["none", "low", "medium", "high"] as const,
+          "medium",
+        ),
+        // Reasoning over a whole summary and transcript, plus the list of
+        // claims and the corrected lines.
+        maxCompletionTokens: 8000,
+      },
       quizTopics: { effort: "none", maxCompletionTokens: 600 },
       quizQuestion: { effort: "low", maxCompletionTokens: 2000 },
       quizCheck: {

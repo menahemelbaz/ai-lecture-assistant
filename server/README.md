@@ -76,11 +76,44 @@ TEST_DATABASE_URL=postgres://localhost/lecture_assistant_test npm test
 - Every quiz question is checked by a second model call before it is returned
   (see "Quiz question check"). One request uses one of the set's 5 questions
   however many model calls it makes, and gives it back if it returns none.
+- Every summary is checked by a second model call (see "Summary check"). Both
+  calls are one AI action.
 - After each successful call the estimated OpenAI cost (prices in
   `src/config.ts`) is added to the user's day and to the month's free-tier
   total. When that total reaches `FREE_TIER_MONTHLY_BUDGET_USD`, free users get
   `free_tier_paused` until the 1st of next month (Israel time). Requests
   already in flight can overshoot by their own cost.
+
+### Plans
+
+| Plan | Audio per day | AI actions per day | Board frames per day | Free-tier budget |
+|---|---|---|---|---|
+| `free` (default) | 60 min | 15 | 300 | counts toward it, pauses when it is spent |
+| `tester` | 1440 min | 500 | 5000 | not counted, never paused |
+
+`tester` is for the owner's own testing. Its limits are fixed in
+`src/config.ts` (no environment variables). Its estimated cost is still added
+to the user's day, but not to the monthly free-tier total, so
+`FREE_TIER_MONTHLY_BUDGET_USD` does not cap it. The per-minute request limits
+apply to it as usual. An unknown `users.plan` value gets the free limits.
+
+No API route or client field can set a plan. The owner sets it in the Render
+Shell of the web service (the working directory is `server/`):
+
+```bash
+node scripts/set-plan.mjs <email> tester   # or: free
+```
+
+- The account must have signed in at least once. The email is matched exactly,
+  ignoring case; if zero or several users match, nothing changes and the exit
+  code is non-zero.
+- It reads `DATABASE_URL` and `DATABASE_SSL` like the server, needs the build
+  output (`npm run build`, already done on Render), and prints the old and new
+  plan. The change applies from the next request; no sign-out is needed.
+- Deleting the account resets the plan to `free`: signing in again creates a
+  new user, so run the script again. That day's usage is given back (see
+  `DELETE /v1/account`), so a former tester may already be over the free limits
+  until midnight.
 
 ### Quiz question check
 
@@ -102,6 +135,33 @@ consistent with the lecture.
 - A quiz set makes topics + normally 10 question calls (5 questions, 5 checks),
   at most 20. The cost of every successful call is recorded.
 
+### Summary check
+
+`POST /v1/summary` writes a summary, then a second call (feature `summary_check`
+in the logs) compares it with the transcript. It first lists the relations the
+summary gives a status to (`claims`: the status in the summary, the status in the
+lecture, and a short quote of the lecturer), then the lines that are wrong
+(`corrections`): a contradiction, a reversed relation, swapped names, or a wrong
+status (known / open / assumed / proven). The server replaces or removes those
+lines and leaves all others exactly as they were.
+
+- The check never fails the request. On a provider error, a timeout, too little
+  time, an invalid reply or a result with no text, `summary_check_failed` is
+  logged with the cause and the original summary is returned. One invalid
+  correction discards the whole reply; the maximum is 20
+  (`MAX_SUMMARY_CORRECTIONS` in `src/prompts.ts`).
+- Time: both calls share 65 s, the first gets at most `OPENAI_TIMEOUT_MS`, and the
+  check starts only with at least 10 s left (`summaryTime` in `src/config.ts`).
+  The extension aborts after 75 s.
+- A completed check is logged as `summary_checked` with numbers only:
+  `corrections`, `claims`, and `unresolved` (claims the summary presents as known
+  or proven, which the check itself found open, assumed or unsupported, on a line
+  it did not correct). The text of claims and quotes is never logged.
+- `claims` only makes the model compare before it corrects; the server just counts
+  them. If they are missing or malformed, the corrections still apply and the log
+  line has no `claims` and `unresolved`.
+- Not charged as an extra AI action; the cost of both calls is recorded.
+
 ### Smoke test against OpenAI
 
 With the server running in one terminal:
@@ -118,7 +178,8 @@ Each run uses 3 AI actions plus the chunk's audio seconds from the dev user's
 daily quota, and prints `/v1/usage` at the end. It asks all 5 quiz questions of
 one set, on its first topic, and prints each one with its options, the marked
 answer, the explanations and the response time. Rejected questions and failed
-checks show in the server log (`quiz_question_rejected`, `quiz_check_failed`).
+checks show in the server log (`quiz_question_rejected`, `quiz_check_failed`), and
+so does the summary check (`summary_checked`, `summary_check_failed`).
 Step 1b results are in `docs/server-plan.md`.
 
 ### Board capture test (2.1.0 phase A)
@@ -203,6 +264,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `BOARD_REASONING_EFFORT` | `low` | `reasoning_effort` for `/v1/board` (`none`, `low`, `medium`, `high`). |
 | `BOARD_MAX_COMPLETION_TOKENS` | `2000` | Output-token limit (including reasoning) for `/v1/board`. |
 | `QUIZ_CHECK_REASONING_EFFORT` | `medium` | `reasoning_effort` for the check of each quiz question (`none`, `low`, `medium`, `high`). |
+| `SUMMARY_REASONING_EFFORT` | `medium` | `reasoning_effort` for writing the summary (`none`, `low`, `medium`, `high`). |
+| `SUMMARY_CHECK_REASONING_EFFORT` | `medium` | `reasoning_effort` for the check of each summary (`none`, `low`, `medium`, `high`). |
 | `FREE_TIER_MONTHLY_BUDGET_USD` | `50` | Estimated OpenAI cost of all free users per month before the free tier pauses. |
 | `RATE_LIMIT_PER_USER_PER_MINUTE` | `60` | Secured `/v1` requests per signed-in user per minute. |
 | `RATE_LIMIT_SIGN_IN_PER_IP_PER_MINUTE` | `20` | `POST /v1/auth/google` per client IP per minute. |
@@ -233,7 +296,7 @@ Errors always look like `{ "ok": false, "errorKind": "...", "error": "..." }`.
 | `DELETE /v1/account` | — | `{ ok: true }`: deletes the user and (cascade) all sessions, daily usage rows and quiz sets. Today's audio seconds, AI actions and board frames are kept under the SHA-256 of the Google subject until midnight Israel time and given back if the same Google account signs in again that day, so deleting does not reset the daily quota. The monthly free-tier total is not per user and stays. Dev token: 400 `invalid_request`. |
 | `POST /v1/transcribe` | raw WAV, `Content-Type: audio/wav` (mono, 16-bit PCM) | `{ ok, text, seconds }` |
 | `POST /v1/ask` | `{ question, transcript }` | `{ ok, answer }` |
-| `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX) |
+| `POST /v1/summary` | `{ transcript }` | `{ ok, summary }` (Markdown + LaTeX; checked before it is returned) |
 | `POST /v1/quiz/topics` | `{ transcript }` | `{ ok, enoughContent, topics?, quizSetId? }` (1 action; refunded when there are no topics) |
 | `POST /v1/quiz/question` | `{ quizSetId, transcript, topic, previousQuestions? }` | `{ ok, enoughContent, question?, options? }` (not an action; max 5 per set, set valid 2 h; each question is checked before it is returned) |
 | `POST /v1/board[?detail=low\|high\|auto]` | `{ image, mimeType, previousText? }`: `image` plain base64 (no `data:` prefix), decoded ≤ 600 KB; `mimeType` `image/jpeg` \| `image/png` \| `image/webp`, must match the bytes; `previousText` ≤ 4000 chars | `{ ok, hasContent, kind: "slide" \| "whiteboard" \| "tablet" \| "other", text }` (1 board frame; refunded on failure or malformed model output). Text in the original language, math as LaTeX, `[unclear]` / `[unclear: …]` / `[Diagram: …]` markers, repeated slide headers/footers ignored; with `previousText`, only new content. `?detail` is honored for the dev token only. The dev token also gets `debug: { model, detail, usage, costUsd, latencyMs }`. |
@@ -354,5 +417,6 @@ test/             unit + route tests with fake providers, the in-memory store an
                   locally generated "Google" key pair (no calls to Google);
                   db.integration.test.ts runs only with TEST_DATABASE_URL
 scripts/smoke.mjs manual end-to-end check with a real key
+scripts/set-plan.mjs    sets a user's plan (tester / free), run by the owner
 scripts/board-test.mjs  board capture quality / cost test on a folder of screenshots
 ```

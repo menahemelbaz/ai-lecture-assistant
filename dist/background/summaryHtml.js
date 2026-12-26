@@ -1,3 +1,4 @@
+import "../textDirection.js";
 /**
  * escapeHtml is ported verbatim from the former server/utils/escapeHtml.js,
  * including the &#039; form for single quotes.
@@ -77,7 +78,8 @@ function renderMarkdown(markdown) {
 }
 /**
  * Builds the printable summary document as a clean, academic-styled page with
- * subtle orange accents matching the extension. RTL throughout.
+ * subtle brand accents matching the extension. The page is RTL; the summary's
+ * direction is decided once from its whole text, for the panel and for print.
  */
 export function buildSummaryHtml(summary) {
     const body = renderMarkdown(summary);
@@ -133,14 +135,14 @@ export function buildSummaryHtml(summary) {
         font-weight: 600;
         line-height: 1.3;
         letter-spacing: 0.8px;
-        color: #e97616;
+        color: #006b42;
         margin-bottom: 10px;
       }
 
       .rule {
         height: 3px;
         width: 100%;
-        background: linear-gradient(270deg, #f58a2a 0%, #ffd89b 100%);
+        background: linear-gradient(270deg, #006b42 0%, #78cde6 100%);
         border-radius: 2px;
         margin-bottom: 28px;
       }
@@ -159,7 +161,7 @@ export function buildSummaryHtml(summary) {
         line-height: 1.4;
         margin: 30px 0 12px;
         padding-inline-start: 12px;
-        border-inline-start: 4px solid #f58a2a;
+        border-inline-start: 4px solid #006b42;
         color: #1a1a1a;
       }
 
@@ -182,8 +184,8 @@ export function buildSummaryHtml(summary) {
         padding-inline-start: 4px;
       }
 
-      ul li::marker { color: #f58a2a; }
-      ol li::marker { color: #e97616; font-weight: 700; }
+      ul li::marker { color: #006b42; }
+      ol li::marker { color: #006b42; font-weight: 700; }
 
       strong { font-weight: 700; color: #111; }
 
@@ -218,7 +220,7 @@ export function buildSummaryHtml(summary) {
             <div class="doc">
               <div class="eyebrow">AI Lecture Assistant</div>
               <div class="rule"></div>
-              <main class="summary-content" dir="auto">
+              <main class="summary-content" dir="${getTextDirection(summary)}">
                 ${body}
               </main>
             </div>

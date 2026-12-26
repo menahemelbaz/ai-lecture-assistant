@@ -92,11 +92,12 @@ Assumption: one hour of Hebrew lecture ≈ 50K characters ≈ 20K tokens.
 |---|---|
 | Transcription, 60 min | $0.27 |
 | 10 chat questions (full transcript sent each time) | $0.025 |
-| Summary | $0.004 |
+| Summary | $0.004 (outdated: before the summary check, see "Summary check"; to be measured again) |
 | Quiz set (topics + 5 questions) | $0.015 (outdated: before the question check, see "Quiz question check"; to be measured again) |
 | **Total** | **≈ $0.31** (~85% transcription) |
 
-The total and the figures below also predate the quiz question check.
+The total and the figures below also predate the quiz question check and the
+summary check.
 
 A free user at the full daily quota: ≈ $3.2/month if used 10 days, ≈ $9.5 if
 used every day. The $50 ceiling covers roughly 15 active free users.
@@ -128,6 +129,7 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 2.1.0 A | Board capture phase A: `POST /v1/board`, `board_frames` quota (migration 004), `scripts/board-test.mjs` feasibility test (server only) | code done Dec 16, 2026 (branch `board-a-feasibility`); real-screenshot test Dec 17, 2026: 13/13 ok, prompt fixed (see the phase A section) |
 | 2.1.0 B | Board capture phase B (extension): B1 silence detection (skip silent audio, "no sound" notice); B2 board frames from tabCapture into the transcript behind an internal switch; B3 consent, options, `PRIVACY.md`, store disclosure, version bump | B1 done (branch `board-b1-silence`); B2 merged (PR #17); B3 code done Dec 18, 2026 (branch `board-b3-release`): consent V2, "Read slides and board" switch, `PRIVACY.md`, 2.1.0; store disclosure and manual test next |
 | Quiz accuracy | Quiz prompt rules and a check of every question before it is returned (server only) | code done Dec 24, 2026 (branch `quiz-accuracy`); real-key smoke run and cost measurement next |
+| Summary accuracy | Summary prompt accuracy rules and a check of every summary before it is returned (server only) | code done Dec 25, 2026 (branch `summary-accuracy`); real-key run and cost measurement next |
 | later | Payments (check which providers support an Israel-based merchant), paid-tier fair-use cap (~30 h/month proposed) and price, longer audio chunks / Opus, ivrit.ai test | — |
 
 ### Step 1b checklist (first real run)
@@ -205,8 +207,13 @@ Implemented in step 5 part A: request rate limiting per user and per IP
   call the estimated cost (audio seconds × price; tokens × price with cached
   input at the cached rate) is added to the day and the month in one
   transaction. Requests in flight can overshoot by their own cost (accepted).
-- **Plans:** only `free`. Limits per plan in `server/src/config.ts`; a paid
-  plan gets its own limits and `countsTowardFreeTierBudget: false`.
+- **Plans:** `free` (default) and, since Dec 24, 2026, `tester` for the
+  owner's own testing: 1440 audio minutes, 500 AI actions and 5000 board frames
+  per day (fixed values), `countsTowardFreeTierBudget: false`. Set only with
+  `server/scripts/set-plan.mjs` in the Render Shell; no API route can set a
+  plan, and deleting the account resets it to `free`. Limits per plan in
+  `server/src/config.ts`; a paid plan gets its own limits and
+  `countsTowardFreeTierBudget: false`.
 - **`GET /v1/usage`:** today's usage and limits, `resetsAt`, `freeTierPaused`
   (no costs).
 - **Prompt caching:** chat requests send `prompt_cache_key` = hash of user id
@@ -707,6 +714,71 @@ a wrong statement or step, so the model invented one.
 - [ ] Cost per set.
 - [ ] Whether `medium` effort fits in 4000 output tokens on a long lecture
       (otherwise `quiz_check_failed` is logged and questions go unchecked).
+
+## Summary check (Dec 25, 2026)
+
+Server only; the API, the database, quotas and the extension are unchanged.
+
+**Why:** a real summary of a complexity-theory lecture called "PC ⊆ PF" a known
+inclusion and "PF ⊆ PC" an open question, then correctly said that the lecture
+proves "PC ⊆ PF if and only if NP ⊆ P". The names sound alike, so either the
+transcript was misheard or the model swapped them, and nothing checked it.
+
+- **Prompt** (`buildSummaryMessages`): a new accuracy section. The transcript may
+  contain misheard names; check the direction and sides of every relation and the
+  status of every claim (known, proven, assumed, open); no contradictions; a part
+  that was announced but not reached is only named as still to come.
+- **Board text is not proof** (changed Dec 25, 2026; the first version preferred
+  the board over speech). On a real lecture the summary still called "PC ⊆ PF"
+  known: one [Board] reading held the bare formula, although the lecturer called
+  it an open question. Now, in both prompts, the board decides only how names and
+  formulas are written. If speech and board disagree about whether a relation
+  holds or its direction, the rest of the lecture decides, and a formula's status
+  comes from what the lecturer says. The check also looks for the lecturer's
+  support for every statement presented as known. The board-reading prompt
+  (`BOARD_SYSTEM_PROMPT`) must keep question marks and negation strokes, or write
+  [unclear] next to the relation.
+- **Result of 3 real runs with that wording** (Dec 25, 2026): 2 of 3 summaries
+  still listed an open question as known, and the check returned 0 corrections
+  every time. The two wrong summaries used 0 reasoning tokens (effort `low`). More
+  rules were not enough, so the summary now gets effort `medium`, and the check
+  must compare claim by claim before it corrects. The summary prompt also asks to
+  find where the lecturer says in speech that a relation is known, and to judge
+  parallel relations separately.
+- **Check** (`buildSummaryCheckMessages`, feature `summary_check`): a second call
+  gets the transcript and the summary with numbered lines. It returns first
+  `claims` (at most 20): every relation the summary gives a status to, with its
+  status in the summary, its status in the lecture (or `unsupported`) and a spoken
+  quote of at most 15 words; [Board] text is not evidence. Then `corrections`:
+  only the lines to correct (an empty text removes a line). The server applies
+  the corrections; all other lines stay exactly as written.
+- **Claims are only counted:** `summary_checked` logs the numbers `corrections`,
+  `claims` and `unresolved` (presented as known or proven, but open, assumed or
+  unsupported in the lecture, and the line was not corrected), never their text.
+  Missing or malformed claims are ignored, and the two numbers are left out.
+- **Failed check:** a provider error, a timeout, too little time, an invalid reply
+  or a result with no text logs `summary_check_failed` with the cause and returns
+  the original summary. One invalid correction discards the whole reply.
+- **Quota:** one AI action for both calls; the cost of both is recorded on the day
+  the action was charged to.
+- **Settings:** effort `medium` for the summary (`SUMMARY_REASONING_EFFORT`; was a
+  fixed `low` with 6000 output tokens) and for its check
+  (`SUMMARY_CHECK_REASONING_EFFORT`), 8000 output tokens each, at most 20
+  corrections (`MAX_SUMMARY_CORRECTIONS` in `prompts.ts`). Both
+  calls share 65 s (the first gets at most `OPENAI_TIMEOUT_MS`, 60 s); the check
+  needs at least 10 s left. The extension aborts after 75 s.
+
+**Open:**
+
+- [ ] Real-key run on the synthetic PF / PC transcript and on a real lecture: are
+      errors corrected, and are correct lines left alone? Repeat the 3 runs on
+      the lecture with the bare [Board] formula now that the check lists claims:
+      is the open question still called known, and is `unresolved` 0?
+- [ ] Response time (one summary took 5.7–7.7 s at effort `low`, before the check)
+      and cost. A slow first call leaves less of the shared 65 s; under 10 s the
+      check is skipped (`summary_check_failed`, cause `no_time_left`).
+- [ ] Whether `medium` effort fits in 8000 output tokens on a long lecture
+      (otherwise `summary_check_failed` is logged and the summary is unchecked).
 
 ## Things the owner does (outside the code)
 

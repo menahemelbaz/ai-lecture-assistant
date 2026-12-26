@@ -58,7 +58,7 @@ function tokensMatch(given: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-const KNOWN_PLANS: readonly string[] = ["free"] satisfies PlanName[];
+const KNOWN_PLANS: readonly string[] = ["free", "tester"] satisfies PlanName[];
 
 /**
  * An unknown plan value in the database falls back to the free plan rather

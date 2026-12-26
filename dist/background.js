@@ -115,6 +115,7 @@ function isBoardPageState(value) {
     const state = value;
     return (isViewportRect(state.rect) &&
         [
+            state.sentAt,
             state.visibleFraction,
             state.innerWidth,
             state.innerHeight,
