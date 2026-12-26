@@ -697,8 +697,8 @@ function buildScoreRing(correct: number, total: number): HTMLDivElement {
   ring.setAttribute("aria-label", `Score ${correct} out of ${total}`);
   ring.innerHTML = `
     <svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">
-      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#EFE5D9" stroke-width="12"></circle>
-      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#D9761F" stroke-width="12"
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#DCE8DF" stroke-width="12"></circle>
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#004128" stroke-width="12"
         stroke-linecap="round" transform="rotate(-90 62 62)"
         stroke-dasharray="${(circumference * ratio).toFixed(1)} ${circumference.toFixed(1)}"></circle>
     </svg>

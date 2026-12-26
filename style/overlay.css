@@ -1,32 +1,36 @@
 /* ==========================================================================
    AI Lecture Assistant — injected UI
-   Palette: brand gradient #E5933C → #CC6E21, paper #FBF8F3, ink #2B2622.
+   Palette: brand #004128, decorative accent #78CDE6 (never for text or icons
+   on a light background), light background #F5FAF0, ink #17251E.
    ========================================================================== */
 
 .la-panel {
-  --la-gradient: linear-gradient(135deg, #e5933c 0%, #cc6e21 100%);
-  --la-gradient-dark: linear-gradient(135deg, #cc6e21 0%, #a9561a 100%);
-  --la-paper: #fbf8f3;
+  --la-gradient: linear-gradient(135deg, #00593a 0%, #004128 100%);
+  --la-paper: #f5faf0;
   --la-card: #ffffff;
-  --la-border: #ede2d5;
-  --la-border-strong: #e2d4c4;
-  --la-tint: #fff1e3;
-  --la-tint-border: #f5d2ae;
-  --la-marker: #ffd9a8;
-  --la-accent: #d9761f;
-  --la-accent-icon: #c25e12;
-  --la-accent-text: #8f470f;
-  --la-primary: #b25a15;
-  --la-primary-hover: #9a4d11;
-  --la-ink: #2b2622;
-  --la-muted: #6b625a;
-  --la-faint: #a39383;
-  --la-green: #2e9e5b;
-  --la-green-text: #1f7a43;
-  --la-green-tint: #e6f6ec;
-  --la-green-border: #bfe5cd;
-  --la-red: #d64545;
-  --la-red-text: #b53030;
+  --la-border: #d5e2d8;
+  --la-border-strong: #b4c9bb;
+  --la-control-border: #6f907e;
+  --la-tint: #e4f4fa;
+  --la-tint-border: #b3deec;
+  --la-marker: #78cde6;
+  --la-marker-soft: #c5e9f4;
+  --la-track: #dce8df;
+  --la-hover: #eaf2e8;
+  --la-accent: #004128;
+  --la-accent-icon: #004128;
+  --la-accent-text: #004128;
+  --la-primary: #004128;
+  --la-primary-hover: #00593a;
+  --la-ink: #17251e;
+  --la-muted: #4d5e55;
+  --la-faint: #6b7d73;
+  --la-green: #15803d;
+  --la-green-text: #166534;
+  --la-green-tint: #dcfce7;
+  --la-green-border: #86dfa6;
+  --la-red: #c93636;
+  --la-red-text: #b02a2a;
   --la-red-tint: #fdecec;
   --la-red-border: #f3c4c4;
   --la-recording: #e5484d;
@@ -64,16 +68,16 @@
   border: none;
   border-radius: 50%;
   overflow: hidden;
-  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
+  background: #004128;
   cursor: pointer;
   touch-action: none;
   box-shadow:
-    0 6px 18px rgba(230, 126, 34, 0.4),
+    0 6px 18px rgba(0, 0, 0, 0.28),
     0 2px 6px rgba(0, 0, 0, 0.2);
   transition:
     transform 0.2s ease,
     box-shadow 0.25s ease,
-    filter 0.2s ease;
+    background 0.25s ease;
 }
 
 #wrapper-main-button.is-dragging .main-button {
@@ -84,9 +88,9 @@
 
 .main-button:hover {
   transform: scale(1.05);
-  filter: brightness(1.04);
+  background: #006b46;
   box-shadow:
-    0 10px 26px rgba(230, 126, 34, 0.5),
+    0 10px 26px rgba(0, 0, 0, 0.34),
     0 3px 8px rgba(0, 0, 0, 0.25);
 }
 
@@ -176,26 +180,24 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: linear-gradient(135deg, #f39c42 0%, #e67e22 100%);
+  background: #004128;
   color: white;
   cursor: pointer;
   box-shadow:
-    0 5px 14px rgba(230, 126, 34, 0.35),
+    0 5px 14px rgba(0, 0, 0, 0.26),
     0 2px 5px rgba(0, 0, 0, 0.18);
   transition:
     transform 0.2s ease,
     box-shadow 0.3s ease,
-    background 0.25s ease,
-    filter 0.2s ease;
+    background 0.25s ease;
 }
 
 /* Provides clear visual feedback for interactive secondary actions. */
 .lecture-action-button:hover {
-  background: linear-gradient(135deg, #6a9bfa 0%, #4d86f8 100%);
+  background: #006b46;
   transform: scale(1.1);
-  filter: brightness(1.03);
   box-shadow:
-    0 8px 20px rgba(77, 134, 248, 0.4),
+    0 8px 20px rgba(0, 0, 0, 0.32),
     0 3px 8px rgba(0, 0, 0, 0.2);
 }
 
@@ -236,8 +238,8 @@
   text-align: start;
   text-transform: none;
   box-shadow:
-    0 24px 60px rgba(60, 30, 5, 0.22),
-    0 4px 14px rgba(60, 30, 5, 0.12);
+    0 24px 60px rgba(0, 25, 15, 0.22),
+    0 4px 14px rgba(0, 25, 15, 0.12);
   animation: la-panel-in 0.2s ease-out;
 }
 
@@ -311,13 +313,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background:
-    radial-gradient(120% 140% at 0% 0%, rgba(255, 255, 255, 0.18) 0%, transparent 55%),
-    linear-gradient(135deg, #d97a2b 0%, #bf5f1a 60%, #a9521a 100%);
+  background: #004128;
   color: #ffffff;
   cursor: grab;
   touch-action: none;
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 -3px 0 #78cde6;
 }
 
 .la-panel.is-dragging .la-panel-header {
@@ -346,7 +346,7 @@
   height: 26px;
   padding: 0 10px;
   border-radius: 999px;
-  background: rgba(60, 25, 0, 0.26);
+  background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
@@ -394,7 +394,7 @@
 
 .la-icon-button:hover,
 .la-icon-button:focus-visible {
-  background: rgba(70, 30, 0, 0.2);
+  background: rgba(255, 255, 255, 0.18);
   outline: none;
 }
 
@@ -437,7 +437,7 @@
 .la-chat-messages:hover,
 .la-quiz-body:hover,
 .la-summary-body:hover {
-  scrollbar-color: rgba(107, 98, 90, 0.35) transparent;
+  scrollbar-color: rgba(77, 94, 85, 0.35) transparent;
 }
 
 /* Fallback for Chrome versions without scrollbar-color support. */
@@ -457,7 +457,7 @@
 .la-chat-messages:hover::-webkit-scrollbar-thumb,
 .la-quiz-body:hover::-webkit-scrollbar-thumb,
 .la-summary-body:hover::-webkit-scrollbar-thumb {
-  background: rgba(107, 98, 90, 0.35);
+  background: rgba(77, 94, 85, 0.35);
 }
 
 /* ===== Shared pieces ===== */
@@ -496,7 +496,7 @@
   border: none;
   background: var(--la-primary);
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(178, 90, 21, 0.3);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 .la-button-primary:hover {
@@ -504,7 +504,7 @@
 }
 
 .la-button-secondary {
-  border: 1.5px solid #f0cfa9;
+  border: 1.5px solid var(--la-control-border);
   background: #ffffff;
   color: var(--la-accent-text);
 }
@@ -548,7 +548,7 @@
 }
 
 .la-ghost-button:hover {
-  background: #f6efe6;
+  background: var(--la-hover);
   color: var(--la-ink);
 }
 
@@ -589,7 +589,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  border: 3px solid #efe5d9;
+  border: 3px solid var(--la-track);
   border-top-color: var(--la-accent);
   animation: la-spin 0.8s linear infinite;
 }
@@ -635,8 +635,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 20px;
-  background: var(--la-tint);
-  border: 1px solid var(--la-tint-border);
+  background: var(--la-paper);
+  border: 1px solid var(--la-border-strong);
 }
 
 .la-welcome-logo img {
@@ -677,20 +677,20 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid var(--la-border);
+  border: 1px solid var(--la-control-border);
   border-radius: 12px;
   background: var(--la-card);
   color: var(--la-ink);
   text-align: start;
-  box-shadow: 0 1px 2px rgba(80, 40, 10, 0.06);
+  box-shadow: 0 1px 2px rgba(0, 40, 25, 0.06);
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 }
 
 .la-suggestion:hover {
-  border-color: var(--la-tint-border);
-  box-shadow: 0 3px 10px rgba(80, 40, 10, 0.08);
+  border-color: var(--la-accent);
+  box-shadow: 0 3px 10px rgba(0, 40, 25, 0.08);
 }
 
 .la-suggestion-icon {
@@ -739,7 +739,7 @@
   border-radius: 14px;
   background: var(--la-card);
   border: 1px solid var(--la-border);
-  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
+  box-shadow: 0 2px 8px rgba(0, 40, 25, 0.06);
 }
 
 .lecture-chat-message.assistant.lecture-chat-loading-message {
@@ -788,14 +788,14 @@
 
 .la-panel .la-strong {
   font-weight: 600;
-  background: linear-gradient(transparent 55%, var(--la-marker) 55%);
+  background: linear-gradient(transparent 55%, var(--la-marker-soft) 55%);
 }
 
 .la-answer-actions {
   display: flex;
   gap: 4px;
   padding-top: 6px;
-  border-top: 1px solid #f1e8dd;
+  border-top: 1px solid var(--la-border);
 }
 
 .lecture-chat-loading-dots {
@@ -839,7 +839,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1.5px solid var(--la-border-strong);
+  border: 1.5px solid var(--la-control-border);
   border-radius: 14px;
   background: #ffffff;
   transition:
@@ -849,7 +849,7 @@
 
 .la-chat-input-row:focus-within {
   border-color: var(--la-accent);
-  box-shadow: 0 0 0 3px rgba(217, 118, 31, 0.15);
+  box-shadow: 0 0 0 3px rgba(120, 205, 230, 0.45);
 }
 
 .la-panel #lecture-chat-input {
@@ -866,7 +866,7 @@
 }
 
 .la-panel #lecture-chat-input::placeholder {
-  color: #7a7068;
+  color: #5d6e64;
   opacity: 1;
 }
 
@@ -882,7 +882,7 @@
   border-radius: 10px;
   background: var(--la-gradient);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(204, 110, 33, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
   transition: transform 0.15s ease;
 }
 
@@ -961,7 +961,7 @@
 .la-progress-track {
   height: 6px;
   border-radius: 999px;
-  background: #efe5d9;
+  background: var(--la-track);
   overflow: hidden;
 }
 
@@ -980,7 +980,7 @@
   border-radius: 14px;
   background: var(--la-card);
   border: 1px solid var(--la-border);
-  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
+  box-shadow: 0 2px 8px rgba(0, 40, 25, 0.06);
 }
 
 .la-question-topic {
@@ -1011,7 +1011,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid var(--la-border);
+  border: 1px solid var(--la-control-border);
   border-radius: 12px;
   background: var(--la-card);
   color: var(--la-ink);
@@ -1025,7 +1025,7 @@
 
 .lecture-quiz-option:not(:disabled):hover {
   border-color: var(--la-accent);
-  background: #fff7ee;
+  background: #f0f9fc;
 }
 
 .la-option-letter {
@@ -1036,7 +1036,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  background: #f6efe6;
+  background: var(--la-hover);
   color: var(--la-muted);
   font-size: 13px;
   font-weight: 700;
@@ -1127,7 +1127,7 @@
 
 .la-feedback-correct {
   padding-top: 6px;
-  border-top: 1px solid #f1e8dd;
+  border-top: 1px solid var(--la-border);
 }
 
 .la-feedback-correct {
@@ -1193,7 +1193,7 @@
   border-radius: 14px;
   background: var(--la-card);
   border: 1px solid var(--la-border);
-  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
+  box-shadow: 0 2px 8px rgba(0, 40, 25, 0.06);
 }
 
 .la-result-row {
@@ -1247,7 +1247,7 @@
   border-radius: 14px;
   background: var(--la-card);
   border: 1px solid var(--la-border);
-  box-shadow: 0 2px 8px rgba(80, 40, 10, 0.06);
+  box-shadow: 0 2px 8px rgba(0, 40, 25, 0.06);
   font-size: 14px;
   line-height: 1.65;
   unicode-bidi: plaintext;
@@ -1299,7 +1299,7 @@
 
 .la-summary-content strong {
   font-weight: 600;
-  background: linear-gradient(transparent 55%, var(--la-marker) 55%);
+  background: linear-gradient(transparent 55%, var(--la-marker-soft) 55%);
 }
 
 .la-summary-content .katex-display {
@@ -1333,7 +1333,7 @@
   align-items: center;
   gap: 12px;
   background: #ffffff;
-  color: #242424;
+  color: #17251e;
   font-family:
     "Heebo",
     -apple-system,
@@ -1343,9 +1343,9 @@
     Helvetica,
     Arial,
     sans-serif;
-  border: 1px solid #e7e3df;
+  border: 1px solid #d5e2d8;
   border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(36, 36, 36, 0.16);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
   animation: lecture-capture-error-in 0.22s ease-out;
 }
 
@@ -1356,13 +1356,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fff0e2;
-  color: #e97616;
-  border: 1.5px solid #f58a2a;
+  background: #fdecec;
+  color: #b02a2a;
+  border: 1.5px solid #c93636;
   border-radius: 50%;
   font-size: 16px;
   font-weight: 700;
   line-height: 1;
+}
+
+/* Notices are information, not errors. */
+#lecture-capture-error[data-kind="notice"] .lecture-error-icon {
+  background: #e4f4fa;
+  color: #004128;
+  border-color: #004128;
 }
 
 .lecture-error-body {
@@ -1384,7 +1391,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: #b25a15;
+  color: #004128;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -1393,7 +1400,7 @@
 }
 
 .lecture-error-action:hover {
-  color: #d0640f;
+  color: #006b46;
 }
 
 .lecture-error-close {
@@ -1405,7 +1412,7 @@
   justify-content: center;
   border: none;
   background: none;
-  color: #a1a1aa;
+  color: #5d6e64;
   font-size: 13px;
   cursor: pointer;
   border-radius: 6px;
@@ -1413,8 +1420,8 @@
 }
 
 .lecture-error-close:hover {
-  background: #f1efe8;
-  color: #242424;
+  background: #eaf2e8;
+  color: #17251e;
 }
 
 @keyframes lecture-capture-error-in {
