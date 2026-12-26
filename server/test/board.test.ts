@@ -10,6 +10,7 @@ import { detectImageType } from "../src/image.js";
 import { parseBoardResult } from "../src/routes/board.js";
 import {
   buildAskMessages,
+  buildBoardMessages,
   buildQuizCheckMessages,
   buildQuizQuestionMessages,
   buildQuizTopicsMessages,
@@ -474,4 +475,22 @@ test("board: summary, ask and quiz prompts explain the [Board mm:ss] lines", () 
     assert.match(prompt, /\[On screen now at video time mm:ss: Board mm:ss\]/);
     assert.match(prompt, /usually refer to that board text/);
   }
+});
+
+test("board: words stay outside the math in student-facing prompts, not in the board prompt", () => {
+  const all = (messages: ReturnType<typeof buildSummaryMessages>) =>
+    messages.map((m) => textOf(m)).join("\n");
+  const rule = /Keep words, especially Hebrew words, outside the math delimiters/;
+
+  for (const prompt of [
+    all(buildAskMessages("q", "")),
+    all(buildAskMessages("q", "transcript")),
+    all(buildSummaryMessages("transcript")),
+    all(buildSummaryCheckMessages("transcript", "# summary")),
+    all(buildQuizQuestionMessages("topic", "transcript")),
+  ]) {
+    assert.match(prompt, rule);
+  }
+
+  assert.doesNotMatch(textOf(buildBoardMessages("data:image/png;base64,AA==", "high")[0]), rule);
 });
