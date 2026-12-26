@@ -484,7 +484,7 @@
 /* ===== Shared pieces ===== */
 
 .la-marker {
-  background: linear-gradient(transparent 52%, var(--la-marker) 52%);
+  background: linear-gradient(transparent 76%, var(--la-marker) 76%);
   padding: 0 2px;
 }
 

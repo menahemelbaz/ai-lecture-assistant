@@ -812,7 +812,7 @@ window.Controller = {
       return existingPanel;
     }
 
-    const { panel, body, footer } = createSidePanel("lecture-chat-panel", "צ'אט על ההרצאה");
+    const { panel, body, footer } = createSidePanel("lecture-chat-panel", "צ'אט");
 
     const messages = el("div", "la-chat-messages");
     messages.id = "lecture-chat-messages";
@@ -1526,7 +1526,7 @@ window.Controller = {
     summaryRequestPending = false;
     summaryRequestToken += 1;
 
-    const { panel, body, footer } = createSidePanel("lecture-summary-panel", "סיכום ההרצאה");
+    const { panel, body, footer } = createSidePanel("lecture-summary-panel", "סיכום");
 
     const summaryBody = el("div", "la-summary-body");
     summaryBody.id = "lecture-summary-body";
