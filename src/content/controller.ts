@@ -204,6 +204,7 @@ function createSidePanel(
 
   panel.innerHTML = `
     <div class="la-panel-header">
+      <img class="la-panel-logo" src="${getLogoUrl()}" alt="" draggable="false" />
       <div class="la-panel-title"></div>
       <div class="la-status" aria-live="polite">
         <span class="la-status-dot"></span>
@@ -451,12 +452,6 @@ function renderChatWelcome(container: HTMLElement): void {
   const welcome = el("div", "la-chat-welcome");
 
   const hero = el("div", "la-welcome-hero");
-  const tile = el("div", "la-welcome-logo");
-  const logo = document.createElement("img");
-  logo.src = getLogoUrl();
-  logo.alt = "";
-  logo.draggable = false;
-  tile.appendChild(logo);
 
   const heading = el("h2", "la-welcome-title", "Hi! Let's ");
   heading.appendChild(el("span", "la-marker", "learn together"));
@@ -467,7 +462,6 @@ function renderChatWelcome(container: HTMLElement): void {
     "I'm following the lecture in real time. Ask me for a summary, an explanation or an example of anything that was said.",
   );
 
-  hero.appendChild(tile);
   hero.appendChild(heading);
   hero.appendChild(description);
 
@@ -697,8 +691,8 @@ function buildScoreRing(correct: number, total: number): HTMLDivElement {
   ring.setAttribute("aria-label", `Score ${correct} out of ${total}`);
   ring.innerHTML = `
     <svg width="124" height="124" viewBox="0 0 124 124" aria-hidden="true">
-      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#EFE5D9" stroke-width="12"></circle>
-      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#D9761F" stroke-width="12"
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#DCE8DF" stroke-width="12"></circle>
+      <circle cx="62" cy="62" r="${radius}" fill="none" stroke="#006b42" stroke-width="12"
         stroke-linecap="round" transform="rotate(-90 62 62)"
         stroke-dasharray="${(circumference * ratio).toFixed(1)} ${circumference.toFixed(1)}"></circle>
     </svg>
