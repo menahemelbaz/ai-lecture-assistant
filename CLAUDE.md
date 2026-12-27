@@ -17,9 +17,11 @@ ceiling. The extension holds no OpenAI key, prompts or model names.
 - `PRIVACY.md` — the privacy policy; keep it true to the code.
 - `render.yaml` — Render Blueprint (web service + Postgres, Frankfurt).
 
-The version in the Chrome Web Store (1.1.0) still calls OpenAI directly with
-the user's own key. The server-based version (2.0.0) is released in step 5 of
-`docs/server-plan.md`.
+The server-based version has been in the Chrome Web Store since 2.0.0. Only
+the old 1.x versions called OpenAI directly with the user's own key.
+
+The extension's UI is in Hebrew only. Code, comments and docs are in English;
+`PRIVACY.md` has a Hebrew and an English version, which must say the same.
 
 ## Working with the owner
 

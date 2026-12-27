@@ -15,8 +15,8 @@ owner's key, enforces quotas, and (later) sells subscriptions.
 
 | Date | What |
 |---|---|
-| **Jan 1, 2027** | Checkpoint: the server-based extension version must be submitted to the Chrome Web Store. If not, ship a client-only release that only swaps the models. Step 4 removed the direct OpenAI code, so that release must start from the commit before step 4 (names are hard-coded there in `src/background/askLectureClient.ts`, `quizClient.ts`, `summaryClient.ts`, `src/offscreen/streamUploader.ts`). |
-| **Jan 14, 2027** | OpenAI shuts down `gpt-4o-mini-2024-07-18` (used by the published 1.1.0). Replacement: `gpt-6-luna`. |
+| **Jan 1, 2027** | ✅ Met: the server-based version has been in the Chrome Web Store since 2.0.0. Original checkpoint: it must be submitted by this date. If not, ship a client-only release that only swaps the models. Step 4 removed the direct OpenAI code, so that release must start from the commit before step 4 (names are hard-coded there in `src/background/askLectureClient.ts`, `quizClient.ts`, `summaryClient.ts`, `src/offscreen/streamUploader.ts`). |
+| **Jan 14, 2027** | OpenAI shuts down `gpt-4o-mini-2024-07-18` (used by the old 1.1.0, replaced in the store by 2.0.0). Replacement: `gpt-6-luna`. |
 | **Feb 26, 2027** | OpenAI shuts down `whisper-1` and `gpt-4o-mini-transcribe`. Replacement: `gpt-transcribe` / `gpt-live-transcribe`. |
 
 ## Decisions
@@ -82,7 +82,7 @@ owner's key, enforces quotas, and (later) sells subscriptions.
     from the options page (`DELETE /v1/account`; the button was added in step 5
     part B) or by email. Deleting does not reset the day's quota (see "Step 5
     part A").
-15. **Next store version:** 2.0.0.
+15. **First server-based store version:** 2.0.0 (published).
 
 ## Cost model (estimates, to be measured)
 
@@ -125,7 +125,7 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | 2 | Postgres + users + daily usage counters + quota checks + $50 ceiling + `render.yaml`; deploy to Render | ✅ done, deployed Dec 8 (https://lecture-assistant-server.onrender.com), production smoke run OK |
 | 3 | Google sign-in: `identity` permission + OAuth client ("Web application" type, `launchWebAuthFlow`), server verifies Google ID tokens and issues sessions; `DEV_AUTH_TOKEN` optional | ✅ done, manual sign-in test passed Dec 10, 2026 |
 | 4 | Switch the extension to the server: new API client, remove the API key and options page key field, host permission for the server domain instead of `api.openai.com`, error messages for quota / too_large / service_busy, new privacy consent text (moved here from step 5) | ✅ done, merged PR #10 (Dec 12, 2026), manual Chrome test passed Dec 12, 2026 |
-| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | part A done; part B done (account deletion button, rate_limited handling, policy link, 2.0.0); store submission next |
+| 5 | Privacy policy (`PRIVACY.md`) + store disclosures (the in-extension consent text was done in step 4), account deletion, rate limiting, version bump (2.0.0), store submission (by Jan 1) | ✅ done: part A; part B (account deletion button, rate_limited handling, policy link, 2.0.0); 2.0.0 published in the Chrome Web Store |
 | 2.1.0 A | Board capture phase A: `POST /v1/board`, `board_frames` quota (migration 004), `scripts/board-test.mjs` feasibility test (server only) | code done Dec 16, 2026 (branch `board-a-feasibility`); real-screenshot test Dec 17, 2026: 13/13 ok, prompt fixed (see the phase A section) |
 | 2.1.0 B | Board capture phase B (extension): B1 silence detection (skip silent audio, "no sound" notice); B2 board frames from tabCapture into the transcript behind an internal switch; B3 consent, options, `PRIVACY.md`, store disclosure, version bump | B1 done (branch `board-b1-silence`); B2 merged (PR #17); B3 code done Dec 18, 2026 (branch `board-b3-release`): consent V2, "Read slides and board" switch, `PRIVACY.md`, 2.1.0; store disclosure and manual test next |
 | Quiz accuracy | Quiz prompt rules and a check of every question before it is returned (server only) | code done Dec 24, 2026 (branch `quiz-accuracy`); real-key smoke run and cost measurement next |
@@ -250,8 +250,7 @@ Implemented in step 5 part A: request rate limiting per user and per IP
 | Chrome Web Store item ID | `cjjakhigegkmijjjjjiidgfgdnkaigei` |
 | Manifest `"key"` | the store item's public key; keeps the unpacked dev build on the same ID (so the redirect URI matches) |
 
-The Google app is in **Testing** mode: only listed test users can sign in.
-Moving it to production is part of step 5.
+The Google app is in **production**: any Google account can sign in.
 
 **What was built:**
 
@@ -418,8 +417,8 @@ Extension only; no server changes.
 - `manifest.json` version 2.0.0; build ZIP `lecture-assistant-2.0.0.zip`
   (git-ignored).
 
-**Still to do:** store listing disclosures, Google consent screen to
-production, store submission (by Jan 1).
+**Done since:** 2.0.0 is published in the Chrome Web Store, and the Google app
+is in production.
 
 ## 2.1.0 board capture — Phase A
 
@@ -796,9 +795,7 @@ transcript was misheard or the model swapped them, and nothing checked it.
   settings — never into chat, code or commits.
 - Render account connected to GitHub.
 - Google Cloud project + OAuth consent screen + Web OAuth client (done for
-  step 3). Add every account that tests sign-in as a test user in Google
-  Auth Platform while the app is in Testing mode. Move the app to production
-  (verification of the consent screen) in step 5.
+  step 3). The app is in production.
 - Server address: decided Dec 12, 2026 to keep the Render URL (no custom
   domain). It is a host permission in `manifest.json`, so changing it later
   makes Chrome ask users for permission again.
