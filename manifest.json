@@ -3,7 +3,7 @@
   "minimum_chrome_version": "116",
   "name": "AI Lecture Assistant",
   "version": "2.1.0",
-  "description": "AI study assistant for recorded lectures",
+  "description": "עוזר לימוד מבוסס AI להרצאות מוקלטות: תמלול, צ'אט, סיכום ותרגול",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs3/nut1e3mD9c5LyCZT18FpGEI23DnZvOq3SZt4cSs/xOCYdDd5CaBmpVAG9Z9DySXsrlOAbu0KQM5oyaZD09XkijDsXIFJH1dTtC8L0IlpHXDUaEuPJ4OqTJgIPEwwMLOlMXNnAdm4SIsI3CFl6pzAFsa+n9vHXQnOHEG4PQrJxF30pKVkZSUM9tM0p9hoqKPBR/OorXvFVz9tOwUYJ8BGAclTvOfYliYUC5h5MxfJscCShl0Fs4KXePv3gKFDuE/wo/Sde6MexvSFbBTxAASTOSuoCgXwZWHKN8q6gX543iozWc6IHIZrCVU4CrGit10327/Nw4N7JhiYs5p5zhwIDAQAB",
   "options_ui": {
     "page": "dist/options/options.html",
