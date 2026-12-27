@@ -1,7 +1,7 @@
 // Error responses share one shape so the extension can map `errorKind` to a
 // user-facing message:  { ok: false, errorKind, error }.
-// `error` is a short English description; OpenAI's own error text is logged on
-// the server and never sent to the client.
+// `error` is a short English description. OpenAI's own error text is neither
+// logged nor sent to the client.
 
 import type { FastifyReply } from "fastify";
 import type { AiErrorKind } from "./ai.js";

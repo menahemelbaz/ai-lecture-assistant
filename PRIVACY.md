@@ -118,9 +118,12 @@ OpenAI ממוקמת בארצות הברית.
 - **ההרצאה הנוכחית:** התמלול שלה (כולל הטקסט שנקרא מהשקופיות ומהלוח), היסטוריית
   הצ'אט שלך ופרטי ההרצאה (כתובת הדף, כותרת הדף, כתובת הסרטון ואורכו). הם נמחקים עם
   עצירת ההקלטה, עם סגירת הלשונית של ההרצאה, עם ביטול ההסכמה לתנאי הפרטיות בזמן
-  הקלטה, עם התחלת הקלטה של הרצאה אחרת ואישור הפעולה, או עם מחיקת החשבון.
+  הקלטה, עם התחלת הקלטה של הרצאה אחרת ואישור הפעולה, או עם מחיקת החשבון. אם Chrome
+  נסגר בזמן הקלטה, הם נמחקים בפעם הבאה ש-Chrome מופעל.
 - **מצב ההקלטה:** איזו לשונית מוקלטת, כדי שההקלטה תוכל להימשך לאחר ש-Chrome מפעיל
-  מחדש את תהליך הרקע של התוסף. המידע נמחק עם עצירת ההקלטה או עם מחיקת החשבון.
+  מחדש את תהליך הרקע של התוסף. המידע נמחק עם עצירת ההקלטה, עם סגירת הלשונית של
+  ההרצאה, עם ביטול ההסכמה לתנאי הפרטיות בזמן הקלטה או עם מחיקת החשבון. אם Chrome
+  נסגר בזמן הקלטה, המידע נמחק בפעם הבאה ש-Chrome מופעל.
 - **סוג השגיאה האחרונה שהוצגה:** איזה סוג של בעיית הקלטה או תמלול הוצג לך לאחרונה,
   כדי שאותה הודעה לא תוצג שוב ושוב. המידע נשמר לכל היותר עד סגירת הדפדפן, ונמחק
   קודם לכן כשהתמלול חוזר לפעול או כשההקלטה נעצרת או מתחילה מחדש.
@@ -334,10 +337,14 @@ The extension stores data in Chrome's extension storage on your computer:
   details (page address, page title, video address and length). They are
   deleted when you stop the recording, when you close the lecture's tab, when
   you withdraw your privacy consent during a recording, when you start recording
-  a different lecture and confirm, or when you delete your account.
+  a different lecture and confirm, or when you delete your account. If Chrome
+  was closed during a recording, they are deleted the next time Chrome starts.
 - **Recording state:** which tab is being recorded, so recording can continue
   after Chrome restarts the extension's background process. It is deleted when
-  you stop the recording or delete your account.
+  you stop the recording, when you close the lecture's tab, when you withdraw
+  your privacy consent during a recording, or when you delete your account. If
+  Chrome was closed during a recording, it is deleted the next time Chrome
+  starts.
 - **The last error type shown:** which kind of recording or transcription
   problem you were last shown, so the same message is not repeated. It is kept
   at most until the browser is closed, and is deleted earlier when transcription

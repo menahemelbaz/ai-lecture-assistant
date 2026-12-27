@@ -40,31 +40,56 @@ async function fetchWithTimeout(
   }
 }
 
+/** Short identifiers only ("invalid_request_error", "ECONNRESET"), never free text. */
+const SAFE_CODE_PATTERN = /^[a-z0-9_.-]{1,64}$/i;
+
+function safeCode(value: unknown): string | null {
+  return typeof value === "string" && SAFE_CODE_PATTERN.test(value) ? value : null;
+}
+
+/**
+ * Describes a failed fetch for the server log in fixed words. The error's own
+ * message is never used: a JSON parse error quotes the response, which may hold
+ * lecture text.
+ */
 function describeFetchError(err: unknown): { errorKind: AiErrorKind; error: string } {
-  const error = err as Error;
+  const error = err as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
 
   // AbortSignal.timeout() (a per-request timeout) rejects with TimeoutError.
   if (error?.name === "AbortError" || error?.name === "TimeoutError") {
     return { errorKind: "timeout", error: "OpenAI request timed out." };
   }
 
+  // fetch reports network failures as a TypeError whose cause has the code.
+  const code = safeCode(error?.cause?.code) ?? safeCode(error?.code);
+
   return {
     errorKind: "upstream_failed",
-    error: error?.message || "Error communicating with OpenAI.",
+    error: `Error communicating with OpenAI${code ? ` (${code})` : ""}.`,
   };
 }
 
 /**
- * Reads OpenAI's error body for the server log. The text is never forwarded to
- * the extension, which only sees a generic message.
+ * Describes OpenAI's error reply for the server log: the HTTP status, plus the
+ * error's type and code when they are short identifiers. The body and its
+ * message are never used, because they may quote the request.
  */
-async function readErrorBody(response: Response): Promise<string> {
+async function describeErrorResponse(api: string, response: Response): Promise<string> {
+  let details = "";
+
   try {
-    const text = await response.text();
-    return text.slice(0, 500);
+    const body = (await response.json()) as {
+      error?: { type?: unknown; code?: unknown } | null;
+    } | null;
+    const type = safeCode(body?.error?.type);
+    const code = safeCode(body?.error?.code);
+
+    details = `${type ? ` type=${type}` : ""}${code ? ` code=${code}` : ""}`;
   } catch {
-    return "";
+    // Not JSON, or the body could not be read: the status is enough.
   }
+
+  return `OpenAI ${api} returned ${response.status}.${details}`;
 }
 
 function parseUsage(raw: unknown): ChatUsage | null {
@@ -127,11 +152,10 @@ export function createOpenAiChatProvider(model: string, options: OpenAiOptions):
         );
 
         if (!response.ok) {
-          const detail = await readErrorBody(response);
           return {
             ok: false,
             errorKind: classifyStatus(response.status),
-            error: `OpenAI chat returned ${response.status}: ${detail}`,
+            error: await describeErrorResponse("chat", response),
           };
         }
 
@@ -183,11 +207,10 @@ export function createOpenAiTranscriptionProvider(
         );
 
         if (!response.ok) {
-          const detail = await readErrorBody(response);
           return {
             ok: false,
             errorKind: classifyStatus(response.status),
-            error: `OpenAI transcription returned ${response.status}: ${detail}`,
+            error: await describeErrorResponse("transcription", response),
           };
         }
 

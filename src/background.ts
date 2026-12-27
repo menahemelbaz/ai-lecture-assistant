@@ -79,6 +79,21 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
+// Chrome closed during a recording: the lecture cannot be continued, because
+// tab ids change, so its transcript, chat and details are deleted. Only on
+// browser startup: a worker restart or an extension reload keeps them.
+chrome.runtime.onStartup.addListener(() => {
+  void (async () => {
+    await stateReady;
+
+    if (!(await CaptureStore.getCaptureState())) {
+      await TranscriptStore.clearSession();
+    }
+  })().catch((error) => {
+    console.error("Failed to clear the previous lecture on browser startup:", error);
+  });
+});
+
 /**
  * Shows a capture problem in the lecture tab, once per distinct kind until a
  * chunk succeeds or recording is started again.
